@@ -10,6 +10,7 @@ import {
   Clock,
   CloudUpload,
   Download,
+  FileJson,
   FolderArchive,
   FolderOpen,
   KeyRound,
@@ -181,6 +182,7 @@ export function ChantiersView({
   const [inviteCode, setInviteCode] = useState('');
   const [redeeming, setRedeeming] = useState(false);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const pcJsonInputRef = useRef<HTMLInputElement | null>(null);
 
   const today = todayISO();
   const normalizedQuery = query.trim().toLowerCase();
@@ -672,7 +674,7 @@ export function ChantiersView({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {onRefresh && (
             <button
               type="button"
@@ -688,14 +690,37 @@ export function ChantiersView({
             </button>
           )}
           {isColleagueOrAdmin && (
-            <button
-              type="button"
-              onClick={onNewChantier}
-              className="min-h-[44px] px-4 rounded-xl bg-[#0a5b9c] hover:bg-[#063f6e] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-xs cursor-pointer shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              Nouveau chantier
-            </button>
+            <>
+              <input
+                ref={pcJsonInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) onImportJsonFile(f);
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => pcJsonInputRef.current?.click()}
+                className="min-h-[44px] px-3.5 rounded-xl border border-[#0a5b9c]/35 bg-white hover:bg-[#0a5b9c]/5 text-[#0a5b9c] font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                title="Créer un chantier en important une sauvegarde JSON Project-Controler"
+              >
+                <FileJson className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">Importer Project-Controler</span>
+                <span className="sm:hidden">.json PC</span>
+              </button>
+              <button
+                type="button"
+                onClick={onNewChantier}
+                className="min-h-[44px] px-4 rounded-xl bg-[#0a5b9c] hover:bg-[#063f6e] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-xs cursor-pointer shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                Nouveau chantier
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -889,14 +914,24 @@ export function ChantiersView({
               : "Saisissez un code d'invitation ci-dessous ou demandez au contrôleur d'ajouter votre adresse e-mail dans Modifier le chantier."}
           </p>
           {isColleagueOrAdmin && (
-            <button
-              type="button"
-              onClick={onNewChantier}
-              className="mt-5 min-h-[44px] px-5 rounded-xl bg-[#0a5b9c] hover:bg-[#063f6e] text-white font-semibold text-sm inline-flex items-center gap-2 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Créer un chantier
-            </button>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={onNewChantier}
+                className="min-h-[44px] px-5 rounded-xl bg-[#0a5b9c] hover:bg-[#063f6e] text-white font-semibold text-sm inline-flex items-center gap-2 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Créer un chantier
+              </button>
+              <button
+                type="button"
+                onClick={() => pcJsonInputRef.current?.click()}
+                className="min-h-[44px] px-4 rounded-xl border border-[#0a5b9c]/40 bg-white hover:bg-[#0a5b9c]/5 text-[#0a5b9c] font-semibold text-sm inline-flex items-center gap-2 cursor-pointer"
+              >
+                <FileJson className="w-4 h-4" />
+                Importer Project-Controler (.json)
+              </button>
+            </div>
           )}
         </div>
       ) : folderTab === 'archives' ? (
@@ -1013,7 +1048,8 @@ export function ChantiersView({
                 <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
                   Vos chantiers personnels sont synchronisés dans votre espace
                   cloud sur tous vos appareils. Vous pouvez aussi exporter ou
-                  importer une archive <span className="font-mono">.json</span>.
+                  importer une archive <span className="font-mono">.json</span>{' '}
+                  ou un export Project-Controler.
                 </p>
                 {formattedBackupDate && (
                   <p className="text-xs text-emerald-700 font-medium mt-1 tabular-nums">

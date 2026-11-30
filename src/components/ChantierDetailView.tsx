@@ -538,7 +538,7 @@ export function ChantierDetailView({
               {journals.length} page{journals.length > 1 ? 's' : ''}
             </div>
             <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
-              {chantier.postes.length} poste(s) Excel chargé(s)
+              {chantier.postes.length} poste(s) de bordereau chargé(s)
             </div>
           </div>
         </div>

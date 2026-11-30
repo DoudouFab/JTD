@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  FileJson,
   FileSpreadsheet,
   FolderOpen,
   Trash2,
@@ -22,6 +23,12 @@ import {
   normalizeDossierPinCode,
 } from '../utils/firestoreService';
 import {
+  isProjectControlerJson,
+  parseProjectControlerData,
+  parseProjectControlerJsonFile,
+  type ProjectControlerImportResult,
+} from '../utils/projectControlerImport';
+import {
   DEFAULT_DAY_FOLDER_KEY,
   DEFAULT_WEEK_FOLDER_KEY,
   deleteDirHandle,
@@ -35,6 +42,7 @@ import { parseChantierXlsx } from '../utils/xlsxImport';
 interface ChantierModalProps {
   open: boolean;
   editingChantier: Chantier | null;
+  prefillChantier?: Partial<Chantier> | null;
   defaultPrepose?: string;
   defaultHoraireDebut?: string;
   defaultHoraireFin?: string;
@@ -51,6 +59,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function ChantierModal({
   open,
   editingChantier,
+  prefillChantier = null,
   defaultPrepose = '',
   defaultHoraireDebut = '07:30',
   defaultHoraireFin = '16:30',
@@ -87,31 +96,35 @@ export function ChantierModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const xlsxInputRef = useRef<HTMLInputElement | null>(null);
+  const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const fsSupported = isFsAccessSupported();
 
   useEffect(() => {
     if (!open) return;
 
+    const source = editingChantier || prefillChantier;
     const id = editingChantier ? editingChantier.id : uid();
     setDraftId(id);
-    setPseudo(editingChantier?.pseudo || '');
-    setNumero(editingChantier?.numero || '');
-    setProjet(editingChantier?.projet || '');
-    setEntrepriseNom(editingChantier?.entrepriseNom || '');
-    setEntrepriseAdresse(editingChantier?.entrepriseAdresse || '');
-    setReferences(editingChantier?.references || '');
-    setAdresseChantier(editingChantier?.adresseChantier || '');
-    setHoraireDebut(editingChantier?.horaireDebut || defaultHoraireDebut);
-    setHoraireFin(editingChantier?.horaireFin || defaultHoraireFin);
+    setPseudo(source?.pseudo || '');
+    setNumero(source?.numero || '');
+    setProjet(source?.projet || '');
+    setEntrepriseNom(source?.entrepriseNom || '');
+    setEntrepriseAdresse(source?.entrepriseAdresse || '');
+    setReferences(source?.references || '');
+    setAdresseChantier(source?.adresseChantier || '');
+    setHoraireDebut(source?.horaireDebut || defaultHoraireDebut);
+    setHoraireFin(source?.horaireFin || defaultHoraireFin);
     setPreposeSurveillance(
-      editingChantier ? editingChantier.preposeSurveillance : defaultPrepose
+      editingChantier
+        ? editingChantier.preposeSurveillance
+        : prefillChantier?.preposeSurveillance || defaultPrepose
     );
     setPostes(
-      editingChantier?.postes
+      source?.postes?.length
         ? Array.from(
             new Set([
               ...STANDARD_TRAVAUX_PRESETS,
-              ...editingChantier.postes.filter((p) => p?.trim()),
+              ...source.postes.filter((p) => p?.trim()),
             ])
           )
         : [...STANDARD_TRAVAUX_PRESETS]
@@ -156,6 +169,7 @@ export function ChantierModal({
   }, [
     open,
     editingChantier,
+    prefillChantier,
     fsSupported,
     defaultPrepose,
     defaultHoraireDebut,
@@ -164,10 +178,78 @@ export function ChantierModal({
 
   if (!open) return null;
 
+  const applyProjectControlerParsed = (parsed: ProjectControlerImportResult) => {
+    if (parsed.pseudo) setPseudo(parsed.pseudo);
+    if (parsed.numero) setNumero(parsed.numero);
+    if (parsed.projet) setProjet(parsed.projet);
+    if (parsed.entrepriseNom) setEntrepriseNom(parsed.entrepriseNom);
+    if (parsed.entrepriseAdresse) setEntrepriseAdresse(parsed.entrepriseAdresse);
+    if (parsed.references) setReferences(parsed.references);
+    if (parsed.adresseChantier) setAdresseChantier(parsed.adresseChantier);
+    if (parsed.preposeSurveillance) {
+      setPreposeSurveillance(parsed.preposeSurveillance);
+    }
+    if (parsed.postes.length) {
+      setPostes(
+        Array.from(new Set([...STANDARD_TRAVAUX_PRESETS, ...parsed.postes]))
+      );
+    } else if (!postes.length) {
+      setPostes([...STANDARD_TRAVAUX_PRESETS]);
+    }
+    setErrorMsg(null);
+    const avenantDetail =
+      parsed.avenantsCount > 0 ? ` (dont ${parsed.avenantsCount} avenant(s))` : '';
+    onNotify(
+      `Project-Controler importé : ${parsed.filledCount} info(s) · ${parsed.postes.length} poste(s)${avenantDetail}.`,
+      parsed.filledCount > 0 || parsed.postes.length > 0 ? 'success' : 'default'
+    );
+  };
+
+  const handleProjectControlerJsonChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const parsed = await parseProjectControlerJsonFile(file);
+      applyProjectControlerParsed(parsed);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Erreur de lecture du fichier JSON Project-Controler.';
+      setErrorMsg(msg);
+      onNotify(msg, 'error');
+    }
+  };
+
   const handleXlsxChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+
+    if (file.name.toLowerCase().endsWith('.json')) {
+      try {
+        const text = await file.text();
+        const raw = JSON.parse(text) as unknown;
+        if (!isProjectControlerJson(raw)) {
+          throw new Error(
+            'Ce fichier JSON ne correspond pas à une sauvegarde Project-Controler valide.'
+          );
+        }
+        applyProjectControlerParsed(parseProjectControlerData(raw));
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Erreur de lecture du fichier JSON Project-Controler.';
+        setErrorMsg(msg);
+        onNotify(msg, 'error');
+      }
+      return;
+    }
 
     try {
       const parsed = await parseChantierXlsx(file);
@@ -485,7 +567,7 @@ export function ChantierModal({
               {editingChantier ? 'Modifier le chantier' : 'Nouveau chantier'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Renseignez les coordonnées ou importez directement un classeur Excel.
+              Renseignez les coordonnées ou importez un fichier Project-Controler (.json) ou Excel 3P (.xlsx).
             </p>
           </div>
           <button
@@ -499,25 +581,40 @@ export function ChantierModal({
         </div>
 
         <form onSubmit={handleSubmit} className="overflow-y-auto p-5 space-y-5">
-          {/* Excel Import Banner */}
-          <div className="rounded-xl border border-dashed border-[#0a5b9c]/40 bg-[#0a5b9c]/[0.03] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {/* Excel 3P / Project-Controler JSON Import Banner */}
+          <div className="rounded-xl border border-dashed border-[#0a5b9c]/40 bg-[#0a5b9c]/[0.03] p-4 flex flex-col gap-3">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-[#0a5b9c]/10 text-[#0a5b9c] flex items-center justify-center shrink-0">
-                <FileSpreadsheet className="w-5 h-5" />
+                <FileJson className="w-5 h-5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="text-sm font-bold text-slate-900">
-                  Importer un fichier Excel 3P (.xlsx)
+                  Importer depuis Project-Controler (.json) ou Excel 3P (.xlsx)
                 </div>
-                <div className="text-xs text-slate-600 mt-0.5">
-                  Lit automatiquement l&apos;onglet{' '}
-                  <span className="font-semibold">Aperçu</span> (chantier,
-                  références, projet, adjudicataire, adresses, surveillant) et
-                  les postes du bordereau.
+                <div className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                  Récupère automatiquement le N° de marché, le projet, le pseudo,
+                  l&apos;entreprise, le lieu, le surveillant et tous les postes du
+                  bordereau (y compris avenants PC).
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 sm:pl-[52px]">
+              <input
+                ref={jsonInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={handleProjectControlerJsonChange}
+              />
+              <button
+                type="button"
+                onClick={() => jsonInputRef.current?.click()}
+                className="min-h-[42px] px-3.5 rounded-xl bg-[#0a5b9c] hover:bg-[#063f6e] text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <FileJson className="w-4 h-4" />
+                JSON Project-Controler
+              </button>
+
               <input
                 ref={xlsxInputRef}
                 type="file"
@@ -528,9 +625,10 @@ export function ChantierModal({
               <button
                 type="button"
                 onClick={() => xlsxInputRef.current?.click()}
-                className="min-h-[44px] px-4 rounded-xl bg-[#0a5b9c] hover:bg-[#063f6e] text-white text-sm font-semibold cursor-pointer whitespace-nowrap"
+                className="min-h-[42px] px-3.5 rounded-xl border border-[#0a5b9c]/40 bg-white hover:bg-[#0a5b9c]/5 text-[#0a5b9c] text-xs sm:text-sm font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
-                Choisir .xlsx
+                <FileSpreadsheet className="w-4 h-4" />
+                Excel 3P (.xlsx)
               </button>
             </div>
           </div>
@@ -541,15 +639,15 @@ export function ChantierModal({
                 <Check className="w-4 h-4 text-emerald-700 shrink-0" />
                 <span>
                   <strong className="tabular-nums">{postes.length}</strong> ligne(s)
-                  pré-encodées (mentions standard + postes 3P) prêtes pour la Section B
+                  pré-encodées (mentions standard + postes du bordereau) prêtes pour la Section B
                 </span>
               </span>
               <button
                 type="button"
                 onClick={() => setPostes([...STANDARD_TRAVAUX_PRESETS])}
-                className="text-emerald-800 hover:text-red-700 font-semibold underline cursor-pointer ml-3"
+                className="text-emerald-800 hover:text-red-700 font-semibold underline cursor-pointer ml-3 shrink-0"
               >
-                Réinitialiser 3P
+                Réinitialiser postes
               </button>
             </div>
           )}

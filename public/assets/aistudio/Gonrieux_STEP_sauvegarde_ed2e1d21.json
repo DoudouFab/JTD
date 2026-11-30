@@ -1,0 +1,1902 @@
+{
+  "nomProjet": "Gonrieux STEP",
+  "infosAdministratives": {
+    "intitule": "Construction et équipement de la station d'épuration de Gonrieux-Presgaux",
+    "mo": "INASEP",
+    "auteur": "C-Charlier",
+    "entrepreneur": "Balteau- Jan De Null",
+    "marche": "ASS-18-3027",
+    "lieu": "Gonrieux",
+    "controleur": ""
+  },
+  "marche3P": [
+    {
+      "id": "A",
+      "desc": "POSTES GENERAUX",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.1.",
+      "desc": "Préparation de chantier",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.1.1.",
+      "desc": "Réalisation des plans d'exécution",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.1.1.__1",
+      "desc": "_1_ Réalisation plans",
+      "u": "fft",
+      "qte": 1,
+      "pu": 34788
+    },
+    {
+      "id": "A.1.3.",
+      "desc": "Préparation de chantier suivant métré du soumissionnaire",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.1.3.__1",
+      "desc": "_1_ Etat des lieux",
+      "u": "fft",
+      "qte": 1,
+      "pu": 4459.99814890617
+    },
+    {
+      "id": "A.1.3.__2",
+      "desc": "_2_Etude de stabilité",
+      "u": "fft",
+      "qte": 1,
+      "pu": 48167.9700081866
+    },
+    {
+      "id": "A.1.3.__3",
+      "desc": "_3_ Raccordement provisoire aux impétrants",
+      "u": "fft",
+      "qte": 1,
+      "pu": 11685.1951501342
+    },
+    {
+      "id": "A.1.3.__4",
+      "desc": "_4_ Signalisation de chantier",
+      "u": "fft",
+      "qte": 1,
+      "pu": 3211.19866721244
+    },
+    {
+      "id": "A.1.3.__5",
+      "desc": "_5_ Cloture de chantier et panneaux",
+      "u": "fft",
+      "qte": 1,
+      "pu": 8329.752317175895
+    },
+    {
+      "id": "A.1.3.__6",
+      "desc": "_6_ Box sécurité",
+      "u": "fft",
+      "qte": 1,
+      "pu": 7086.669458722962
+    },
+    {
+      "id": "A.1.3.__7",
+      "desc": "_7_ Essais béton",
+      "u": "fft",
+      "qte": 1,
+      "pu": 1783.999259562466
+    },
+    {
+      "id": "A.1.3.__8",
+      "desc": "_8_ Préparation terrain",
+      "u": "fft",
+      "qte": 1,
+      "pu": 2398.5870044817357
+    },
+    {
+      "id": "A.2.",
+      "desc": "Raccordement aux impétrants",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.2.1.",
+      "desc": "Distribution d'eau",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.2.1.1",
+      "desc": "Travaux exécutés par l'entrepreneur: fourniture et pose, terrassement de déblais y compris en terrain rocheux ou réputé tel, évacuation des déblais excédentaires en décharge classe III, terrassements de remblai y compris matériaux d'enrobage et matériaux d'apport, réfection des surfaces, couvre-câbles et ruban avertisseur pour les câbles Proximus sur les tronçons communs, y compris toutes sujétions",
+      "u": "mct",
+      "qte": 45,
+      "pu": 135.76
+    },
+    {
+      "id": "A.2.1.2.",
+      "desc": "Robinetterie DN80 placée sur la conduite d'arrivée dans le bâtiment: vanne d'isolement DN80, vanne de purge DN60, ventouse DN40",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.2.1.2.__1",
+      "desc": "_1_ Vanne d'isolement DN80",
+      "u": "pce",
+      "qte": 1,
+      "pu": 267.59839088166274
+    },
+    {
+      "id": "A.2.1.2.__2",
+      "desc": "_2_ Vanne de purge DN60",
+      "u": "pce",
+      "qte": 1,
+      "pu": 535.1967817633255
+    },
+    {
+      "id": "A.2.1.2.__3",
+      "desc": "_3_ Ventouse DN40",
+      "u": "pce",
+      "qte": 1,
+      "pu": 713.5957090177674
+    },
+    {
+      "id": "A.2.1.2.__4",
+      "desc": "_4_ Divers accessoires",
+      "u": "fft",
+      "qte": 1,
+      "pu": 379.0977204156889
+    },
+    {
+      "id": "A.2.1.2.__5",
+      "desc": "_5_ Manutention et pose",
+      "u": "fft",
+      "qte": 1,
+      "pu": 765.3313979215555
+    },
+    {
+      "id": "A.2.1.3.",
+      "desc": "CVDE y compris évacuation des eaux du puisard",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.2.1.3.__1",
+      "desc": "_1_ Chambre de visite",
+      "u": "pce",
+      "qte": 1,
+      "pu": 6664.351353744978
+    },
+    {
+      "id": "A.2.1.3.__2",
+      "desc": "_2_ Evacuation eaux puisard",
+      "u": "mct",
+      "qte": 5,
+      "pu": 144.21365314929213
+    },
+    {
+      "id": "A.2.1.3.__3",
+      "desc": "_3_ Raccordement de l'évacuation des eaux",
+      "u": "fft",
+      "qte": 1,
+      "pu": 215.50573247211685
+    },
+    {
+      "id": "A.2.1.4.",
+      "desc": "Travaux effectués par le distributeur: Extension du réseau du distributeur jusque la CVDE en PE90 PN16, fourniture et pose compteur + vanne + borne incendie + raccordements",
+      "u": "SFAJ",
+      "qte": 1,
+      "pu": 8000
+    },
+    {
+      "id": "A2.2.",
+      "desc": "Raccordement électrique",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.2.2.1.",
+      "desc": "Terrasement sur domaine privé depuis le point de raccordement jusqu'à la cabine HT: débais y compris en terrain rocheux ou réputé tel, évacuation des déblais excédentaires suivant le CCQT, terrssements de remblai y compris matériaux d'enrobage et d'apport, réfection des surfaces et toutes sujétions. La fourniture et pose du câble est effectuée par la société distributrice et est comprise dans la SFAJ",
+      "u": "mct",
+      "qte": 30,
+      "pu": 84.04
+    },
+    {
+      "id": "A.2.3",
+      "desc": "Raccordement téléphonique",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.2.3.2.",
+      "desc": "Travaux effectués par le distributeur",
+      "u": "fft",
+      "qte": 1,
+      "pu": 6000
+    },
+    {
+      "id": "A.3.",
+      "desc": "Terrassements généraux et particuliers",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.3.1.",
+      "desc": "Terrassements généraux et particuliers suivant métré détaillé établi par le soumissionnaire",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.3.1.__1",
+      "desc": "_1_ Terres végétales",
+      "u": "m³",
+      "qte": 750,
+      "pu": 22.95436078124861
+    },
+    {
+      "id": "A.3.1.__2",
+      "desc": "_2_ Déblais généraux",
+      "u": "m³",
+      "qte": 2668.05,
+      "pu": 9.134754869425395
+    },
+    {
+      "id": "A.3.1.__3",
+      "desc": "_3_ Remblais 0/32 au droit des ouvrages",
+      "u": "m³",
+      "qte": 410.025,
+      "pu": 104.17866370223015
+    },
+    {
+      "id": "A.3.1.__4",
+      "desc": "_4_ Remblais généraux (0/100 en dessous du fond de coffre voirie et piétonniers)",
+      "u": "m³",
+      "qte": 3324.825,
+      "pu": 37.96179483694576
+    },
+    {
+      "id": "A.3.2.",
+      "desc": "Suppléments pour sol rocheux",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.3.2.__1",
+      "desc": "_1_ Suppléments pour sol rocheux",
+      "u": "m³",
+      "qte": 50,
+      "pu": 49.63
+    },
+    {
+      "id": "A.3.3.",
+      "desc": "Suppléments pour sol compacts",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.3.3.__1",
+      "desc": "_1_ Suppléments pour sol compacts",
+      "u": "m³",
+      "qte": 50,
+      "pu": 248.15
+    },
+    {
+      "id": "A.3.4.",
+      "desc": "Remblais pour sol insuffisant portant",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.3.4.__1",
+      "desc": "_1_ Remblais pour sol insuffisant portant",
+      "u": "m³",
+      "qte": 50,
+      "pu": 199.79
+    },
+    {
+      "id": "A.3.5.",
+      "desc": "Traitement et évacuation des déblais excédentaires",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.3.5.__1",
+      "desc": "_1_ Evacuation des terres impropres pour remblais (estimation 20% du volume des terres excavées)",
+      "u": "m³",
+      "qte": 533.61,
+      "pu": 63.1534218474153
+    },
+    {
+      "id": "A.5.",
+      "desc": "Voiries internes",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.5.1.",
+      "desc": "Voiries interne",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.5.1.__1",
+      "desc": "_1_ Préparation fond de coffre",
+      "u": "m²",
+      "qte": 325,
+      "pu": 2.2865050606794797
+    },
+    {
+      "id": "A.5.1.__2",
+      "desc": "_2_ Géotextile",
+      "u": "m²",
+      "qte": 325,
+      "pu": 3.949158346591373
+    },
+    {
+      "id": "A.5.1.__3",
+      "desc": "_3_ Sous-fondation type2 - ep=30cm",
+      "u": "m²",
+      "qte": 325,
+      "pu": 35.64089986329483
+    },
+    {
+      "id": "A.5.1.__4",
+      "desc": "_4_ Elements linéaires",
+      "u": "ml",
+      "qte": 230,
+      "pu": 120.94732277357156
+    },
+    {
+      "id": "A.5.1.__5",
+      "desc": "_5_ Fondation type II - ep=20cm",
+      "u": "m²",
+      "qte": 260,
+      "pu": 29.700839084216682
+    },
+    {
+      "id": "A.5.1.__6",
+      "desc": "_6_ Revêtements en BA - ep=20cm",
+      "u": "m²",
+      "qte": 260,
+      "pu": 247.85153529156602
+    },
+    {
+      "id": "A.5.1.__7",
+      "desc": "_7_ Marquage",
+      "u": "m²",
+      "qte": 13,
+      "pu": 133.79720648432627
+    },
+    {
+      "id": "A.5.1.__8",
+      "desc": "_8_ Signalisation",
+      "u": "fft",
+      "qte": 1,
+      "pu": 3121.9348179676126
+    },
+    {
+      "id": "A.5.2",
+      "desc": "Piétonniers",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.5.2__1",
+      "desc": "_1_ Préparation fond de coffre",
+      "u": "m²",
+      "qte": 196.875,
+      "pu": 3.882259743349211
+    },
+    {
+      "id": "A.5.2__2",
+      "desc": "_2_ Géotextile",
+      "u": "m²",
+      "qte": 196.875,
+      "pu": 4.942647203806324
+    },
+    {
+      "id": "A.5.2__3",
+      "desc": "_3_ Sous-fondation type2 - ep=20cm",
+      "u": "m²",
+      "qte": 196.875,
+      "pu": 23.428961233057404
+    },
+    {
+      "id": "A.5.2__4",
+      "desc": "_4_ Elements linéaires",
+      "u": "ml",
+      "qte": 84,
+      "pu": 107.18101739653689
+    },
+    {
+      "id": "A.5.2__5",
+      "desc": "_5_ Fondation BM type1 - ep=20cm",
+      "u": "m²",
+      "qte": 157.5,
+      "pu": 74.41907662423414
+    },
+    {
+      "id": "A.5.2__6",
+      "desc": "_6_ Revêtements en pavés de béton",
+      "u": "m²",
+      "qte": 157.5,
+      "pu": 146.91065677566053
+    },
+    {
+      "id": "A.6",
+      "desc": "Aménagement des abords",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.6.1.",
+      "desc": "Plantations",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.6.1.__1",
+      "desc": "_1_ Plantations",
+      "u": "mct",
+      "qte": 120,
+      "pu": 56.49
+    },
+    {
+      "id": "A.6.2.",
+      "desc": "Fourniture et pose d'une cloture agricole",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.6.2.__1",
+      "desc": "_1_ Fourniture et pose d'une cloture agricole",
+      "u": "mct",
+      "qte": 150,
+      "pu": 37.46
+    },
+    {
+      "id": "A.6.3.",
+      "desc": "Fourniture et pose d'une cloture galvanisée plastifiée de 2m de haut",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.6.3.__1",
+      "desc": "_1_ Fourniture et pose d'une cloture galvanisée plastifiée de 2m de haut",
+      "u": "mct",
+      "qte": 150,
+      "pu": 89.2
+    },
+    {
+      "id": "A.6.4.",
+      "desc": "Fourniture et pose d'une barrière d'entrée",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.6.4.__1",
+      "desc": "_1_ Fourniture et pose d'une barrière d'entrée",
+      "u": "fft",
+      "qte": 1,
+      "pu": 6244
+    },
+    {
+      "id": "A.6.5.",
+      "desc": "Fourniture et pose d'un portillon vers le rejet",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.6.5.__1",
+      "desc": "_1_ Fourniture et pose d'un portillon vers le rejet",
+      "u": "fft",
+      "qte": 1,
+      "pu": 2676
+    },
+    {
+      "id": "A.6.6.",
+      "desc": "Drainage de l'intérieur du site, y compris l'évacuation des eaux",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.6.6.__1",
+      "desc": "_1_ Chambres de visite",
+      "u": "pce",
+      "qte": 3,
+      "pu": 9173.061011908147
+    },
+    {
+      "id": "A.6.6.__2",
+      "desc": "_2_ Tuyaux EP",
+      "u": "ml",
+      "qte": 99,
+      "pu": 392.6067121340331
+    },
+    {
+      "id": "A.6.6.__3",
+      "desc": "_3_ Avaloirs",
+      "u": "pce",
+      "qte": 5,
+      "pu": 1879.2354485787928
+    },
+    {
+      "id": "A.6.6.__4",
+      "desc": "_4_ Caniveaux C250",
+      "u": "ml",
+      "qte": 16,
+      "pu": 629.9043321017512
+    },
+    {
+      "id": "A.6.7.",
+      "desc": "Aménagement des abords suivant métré détaillé du soumissionnaire",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.6.7.__1",
+      "desc": "_1_ Remblai TV",
+      "u": "m³",
+      "qte": 395.43,
+      "pu": 18.777104512423712
+    },
+    {
+      "id": "A.6.7.__2",
+      "desc": "_2_ Engazonnement",
+      "u": "m²",
+      "qte": 1129.8,
+      "pu": 8.036295313918245
+    },
+    {
+      "id": "A.6.7.__3",
+      "desc": "_3_ Panneau information STEP",
+      "u": "pce",
+      "qte": 1,
+      "pu": 3425.0862766175705
+    },
+    {
+      "id": "A.6.8.",
+      "desc": "Eclairage extérieur du site, y compris cablage",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "A.6.8.__1",
+      "desc": "_1_ Socles-fondation poteau d'éclairage",
+      "u": "pce",
+      "qte": 3,
+      "pu": 850.96845063346
+    },
+    {
+      "id": "B",
+      "desc": "STATION D'EPURATION",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.",
+      "desc": "Ouvrages de traitement",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.1.",
+      "desc": "Traitement des eaux usées",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.1.4.",
+      "desc": "Bassins biologiques",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.1.4.__1",
+      "desc": "_1_ BM assise",
+      "u": "m³",
+      "qte": 44.064,
+      "pu": 339.487995915092
+    },
+    {
+      "id": "B.1.1.4.__2",
+      "desc": "_2_ Radier",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.1.4.__2.1",
+      "desc": "_2.1_ Coffrage",
+      "u": "m²",
+      "qte": 66.675,
+      "pu": 214.52110957675768
+    },
+    {
+      "id": "B.1.1.4.__2.2",
+      "desc": "_2.2_ Ferraillage",
+      "u": "kg",
+      "qte": 19449.36,
+      "pu": 2.3571454643140948
+    },
+    {
+      "id": "B.1.1.4.__2.3",
+      "desc": "_2.3_ Bétonnage",
+      "u": "m³",
+      "qte": 185.232,
+      "pu": 292.4605087975391
+    },
+    {
+      "id": "B.1.1.4.__2.4",
+      "desc": "_2.4_ Passage cables/conduites et étanchéités",
+      "u": "fft",
+      "qte": 1,
+      "pu": 5059.065688021293
+    },
+    {
+      "id": "B.1.1.4.__3",
+      "desc": "_3_ Voiles",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.1.4.__3.1",
+      "desc": "_3.1_ Coffrage",
+      "u": "m²",
+      "qte": 1353.9750000000001,
+      "pu": 165.79119006944057
+    },
+    {
+      "id": "B.1.1.4.__3.2",
+      "desc": "_3.2_ Ferraillage",
+      "u": "kg",
+      "qte": 31333.38,
+      "pu": 2.3571454643140948
+    },
+    {
+      "id": "B.1.1.4.__3.3",
+      "desc": "_3.3_ Bétonnage",
+      "u": "m³",
+      "qte": 241.026,
+      "pu": 326.2233663079574
+    },
+    {
+      "id": "B.1.1.4.__3.4",
+      "desc": "_3.4_ Passage cables/conduites et étanchéités",
+      "u": "fft",
+      "qte": 1,
+      "pu": 65312.63765221186
+    },
+    {
+      "id": "B.1.1.4.__3.5",
+      "desc": "_3.5_ Colonnes",
+      "u": "m³",
+      "qte": 0.6400000000000001,
+      "pu": 2633.3469677670805
+    },
+    {
+      "id": "B.1.1.4.__4",
+      "desc": "_4_ Dalles",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.1.4.__4.1",
+      "desc": "_4.1_ Coffrage",
+      "u": "m²",
+      "qte": 130.725,
+      "pu": 307.28146452521264
+    },
+    {
+      "id": "B.1.1.4.__4.2",
+      "desc": "_4.2_ Ferraillage",
+      "u": "kg",
+      "qte": 4871.5199999999995,
+      "pu": 2.3571454643140948
+    },
+    {
+      "id": "B.1.1.4.__4.3",
+      "desc": "_4.3_ Bétonnage",
+      "u": "m³",
+      "qte": 40.596,
+      "pu": 316.2893887721722
+    },
+    {
+      "id": "B.1.1.4.__4.4",
+      "desc": "_4.4_ Passage cables/conduites et étanchéités",
+      "u": "fft",
+      "qte": 1,
+      "pu": 2232.985462781262
+    },
+    {
+      "id": "B.1.1.4.__5",
+      "desc": "_5_ Socles pour équipements",
+      "u": "m³",
+      "qte": 9.075000000000001,
+      "pu": 866.3682534614563
+    },
+    {
+      "id": "B.1.1.4.__6",
+      "desc": "_6_ Béton remplissage/pente",
+      "u": "fft",
+      "qte": 1,
+      "pu": 14481.073833538134
+    },
+    {
+      "id": "B.1.1.4.__7",
+      "desc": "_7_ Ferronneries",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.1.4.__7.1",
+      "desc": "_7.1_ Cornières",
+      "u": "m",
+      "qte": 99.86000000000001,
+      "pu": 68.82528301553742
+    },
+    {
+      "id": "B.1.1.4.__7.2",
+      "desc": "_7.2_ Caillebotis",
+      "u": "m²",
+      "qte": 14.175,
+      "pu": 2286.326664404167
+    },
+    {
+      "id": "B.1.1.4.__7.3",
+      "desc": "_7.3_ Tôles larmées",
+      "u": "m²",
+      "qte": 9.975,
+      "pu": 3121.9348179676126
+    },
+    {
+      "id": "B.1.1.4.__7.4",
+      "desc": "_7.4_ Barres anti-chute",
+      "u": "m²",
+      "qte": 3.57,
+      "pu": 668.9860324216313
+    },
+    {
+      "id": "B.1.1.4.__7.5",
+      "desc": "_7.5_ Echelles",
+      "u": "mct",
+      "qte": 17.22,
+      "pu": 2229.9534414054374
+    },
+    {
+      "id": "B.1.1.4.__7.6",
+      "desc": "_7.6_ Garde-corps",
+      "u": "mct",
+      "qte": 68.775,
+      "pu": 713.5804483962322
+    },
+    {
+      "id": "B.1.1.4.__7.7",
+      "desc": "_7.7_ Structure auvent métallique",
+      "u": "m²",
+      "qte": 27.369999999999994,
+      "pu": 356.79255062487
+    },
+    {
+      "id": "B.1.1.4.__8",
+      "desc": "_8_ Drain",
+      "u": "mct",
+      "qte": 68,
+      "pu": 36.46163118665713
+    },
+    {
+      "id": "B.1.1.4.__9",
+      "desc": "_9_ Boucle de terre",
+      "u": "mct",
+      "qte": 68,
+      "pu": 27.699893327403174
+    },
+    {
+      "id": "B.1.1.4.__10",
+      "desc": "_10_ Maçonneries",
+      "u": "m²",
+      "qte": 15.400000000000002,
+      "pu": 247.60998725184874
+    },
+    {
+      "id": "B.1.1.4.__11",
+      "desc": "_11_ Escaliers préfab",
+      "u": "fft",
+      "qte": 1,
+      "pu": 24959.375002814275
+    },
+    {
+      "id": "B.1.1.4.__12",
+      "desc": "_12_ WC sanibloc",
+      "u": "fft",
+      "qte": 1,
+      "pu": 2830.073083015122
+    },
+    {
+      "id": "B.1.1.4.__13",
+      "desc": "_13_ Portes métalliques",
+      "u": "pce",
+      "qte": 2,
+      "pu": 2675.938996799472
+    },
+    {
+      "id": "B.1.1.5.",
+      "desc": "Décanteur secondaire",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.1.5.__1",
+      "desc": "_1_ BM assise",
+      "u": "m³",
+      "qte": 14.214,
+      "pu": 343.48335363854125
+    },
+    {
+      "id": "B.1.1.5.__2",
+      "desc": "_2_ Radier",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.1.5.__2.1",
+      "desc": "_2.1_ Coffrage",
+      "u": "m²",
+      "qte": 5.04,
+      "pu": 1265.0170837054911
+    },
+    {
+      "id": "B.1.1.5.__2.2",
+      "desc": "_2.2_ Ferraillage",
+      "u": "kg",
+      "qte": 5775.21,
+      "pu": 2.3571356869617937
+    },
+    {
+      "id": "B.1.1.5.__2.3",
+      "desc": "_2.3_ Bétonnage",
+      "u": "m³",
+      "qte": 45.835,
+      "pu": 287.7444891226505
+    },
+    {
+      "id": "B.1.1.5.__2.4",
+      "desc": "_2.4_ Passage cables/conduites et étanchéités",
+      "u": "fft",
+      "qte": 1,
+      "pu": 725.9735298379653
+    },
+    {
+      "id": "B.1.1.5.__3",
+      "desc": "_3_ Voiles",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.1.5.__3.1",
+      "desc": "_3.1_ Coffrage",
+      "u": "m²",
+      "qte": 61.6875,
+      "pu": 165.7905023737093
+    },
+    {
+      "id": "B.1.1.5.__3.2",
+      "desc": "_3.2_ Coffrage circulaire",
+      "u": "m²",
+      "qte": 357.42,
+      "pu": 213.90297238285544
+    },
+    {
+      "id": "B.1.1.5.__3.3",
+      "desc": "_3.3_ Ferraillage",
+      "u": "kg",
+      "qte": 10217.6,
+      "pu": 2.3571356869617937
+    },
+    {
+      "id": "B.1.1.5.__3.4",
+      "desc": "_3.4_ Bétonnage",
+      "u": "m³",
+      "qte": 65.92,
+      "pu": 320.6173713625998
+    },
+    {
+      "id": "B.1.1.5.__3.5",
+      "desc": "_3.5_ Passage cables/conduites et étanchéités",
+      "u": "fft",
+      "qte": 1,
+      "pu": 21952.21819172137
+    },
+    {
+      "id": "B.1.1.5.__4",
+      "desc": "_4_ Béton de remplissage/pente",
+      "u": "fft",
+      "qte": 1,
+      "pu": 37067.78669301831
+    },
+    {
+      "id": "B.1.1.5.__5",
+      "desc": "_5_ Béton de profilage tête de voile - chemin de roulement",
+      "u": "m³",
+      "qte": 3.3600000000000003,
+      "pu": 1080.1122499675791
+    },
+    {
+      "id": "B.1.1.5.__6",
+      "desc": "_6_ Ferronneries",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.1.5.__6.1",
+      "desc": "_6.1_ Cornières",
+      "u": "mct",
+      "qte": 9.8,
+      "pu": 68.82528301553742
+    },
+    {
+      "id": "B.1.1.5.__6.2",
+      "desc": "_6.2_ Cailebotis",
+      "u": "m²",
+      "qte": 3.1500000000000004,
+      "pu": 2286.326664404167
+    },
+    {
+      "id": "B.1.1.5.__6.3",
+      "desc": "_6.3_ Garde-corps",
+      "u": "mct",
+      "qte": 9.975,
+      "pu": 713.576078693349
+    },
+    {
+      "id": "B.1.1.5.__7",
+      "desc": "_7_ Drain",
+      "u": "mct",
+      "qte": 45,
+      "pu": 36.46147994515804
+    },
+    {
+      "id": "B.1.1.5.__8",
+      "desc": "_8_ Boucle de terre",
+      "u": "mct",
+      "qte": 45,
+      "pu": 27.699778429269024
+    },
+    {
+      "id": "B.1.1.5.__9",
+      "desc": "_9_ Escaliers prefab",
+      "u": "fft",
+      "qte": 1,
+      "pu": 4786.699822338518
+    },
+    {
+      "id": "B.1.1.7.",
+      "desc": "Mesures de débits",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.1.7.__1",
+      "desc": "_1_ BM assise",
+      "u": "m³",
+      "qte": 3.502,
+      "pu": 446.63106605735055
+    },
+    {
+      "id": "B.1.1.7.__2",
+      "desc": "_2_ Radier",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.1.7.__2.1",
+      "desc": "_2.1_ Coffrage",
+      "u": "m²",
+      "qte": 17.325,
+      "pu": 214.5225181456156
+    },
+    {
+      "id": "B.1.1.7.__2.2",
+      "desc": "_2.2_ Ferraillage",
+      "u": "kg",
+      "qte": 629.433,
+      "pu": 2.3571609415867103
+    },
+    {
+      "id": "B.1.1.7.__2.3",
+      "desc": "_2.3_ Bétonnage",
+      "u": "m³",
+      "qte": 4.9955,
+      "pu": 521.7021731994199
+    },
+    {
+      "id": "B.1.1.7.__3",
+      "desc": "_3_ Voiles",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.1.7.__3.1",
+      "desc": "_3.1_ Coffrage",
+      "u": "m²",
+      "qte": 50.400000000000006,
+      "pu": 165.79227867236506
+    },
+    {
+      "id": "B.1.1.7.__3.2",
+      "desc": "_3.2_ Ferraillage",
+      "u": "kg",
+      "qte": 696.795,
+      "pu": 2.3571609415867103
+    },
+    {
+      "id": "B.1.1.7.__3.3",
+      "desc": "_3.3_ Bétonnage",
+      "u": "m³",
+      "qte": 4.223,
+      "pu": 449.5316245792047
+    },
+    {
+      "id": "B.1.1.7.__3.4",
+      "desc": "_3.4_ Passage cables/conduites et étanchéités",
+      "u": "fft",
+      "qte": 1,
+      "pu": 4435.808145251214
+    },
+    {
+      "id": "B.1.1.7.__4",
+      "desc": "_4_ Béton de remplissage/pente",
+      "u": "fft",
+      "qte": 1,
+      "pu": 1928.0570342509984
+    },
+    {
+      "id": "B.1.1.7.__5",
+      "desc": "_5_ Ferronneries",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.1.7.__5.1",
+      "desc": "_5.1_ Cornières",
+      "u": "mct",
+      "qte": 13.6,
+      "pu": 68.82528301553742
+    },
+    {
+      "id": "B.1.1.7.__5.2",
+      "desc": "_5.2_ Cailebotis",
+      "u": "m²",
+      "qte": 5.04,
+      "pu": 2286.3385691660715
+    },
+    {
+      "id": "B.1.1.7.__6",
+      "desc": "_6_ Drain",
+      "u": "mct",
+      "qte": 18,
+      "pu": 36.46187059767966
+    },
+    {
+      "id": "B.1.1.7.__7",
+      "desc": "_7_ Boucle de terre",
+      "u": "mct",
+      "qte": 18,
+      "pu": 27.700075207905222
+    },
+    {
+      "id": "B.1.1.8.",
+      "desc": "Ouvrages de rejet (y compris les aménagements du cours d'eau récepteur, TA)",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.1.1.8.__1",
+      "desc": "_1_ Déblais",
+      "u": "m³",
+      "qte": 23.078000000000003,
+      "pu": 34.7374224359703
+    },
+    {
+      "id": "B.1.1.8.__2",
+      "desc": "_2_ Lit de pose",
+      "u": "m³",
+      "qte": 0.9801000000000001,
+      "pu": 203.50042649093655
+    },
+    {
+      "id": "B.1.1.8.__3",
+      "desc": "_3_ TA préfab",
+      "u": "pce",
+      "qte": 1,
+      "pu": 16200.252578409683
+    },
+    {
+      "id": "B.1.1.8.__4",
+      "desc": "_4_ Enrobage",
+      "u": "m³",
+      "qte": 6.765000000000001,
+      "pu": 203.50042649093655
+    },
+    {
+      "id": "B.1.1.8.__5",
+      "desc": "_5_ Remblai",
+      "u": "m³",
+      "qte": 16.775,
+      "pu": 25.882697895042885
+    },
+    {
+      "id": "B.1.1.8.__6",
+      "desc": "_6_ Cables et/ou conduites à déplacer/démolir",
+      "u": "fft",
+      "qte": 1,
+      "pu": 187.2827313450389
+    },
+    {
+      "id": "B.1.1.8.__7",
+      "desc": "_7_ Rabattement nappe",
+      "u": "fft",
+      "qte": 1,
+      "pu": 538.9902136698698
+    },
+    {
+      "id": "B.1.1.8.__8",
+      "desc": "_8_ Réfections",
+      "u": "m²",
+      "qte": 8.91,
+      "pu": 38.80112285538776
+    },
+    {
+      "id": "B.1.1.8.__9",
+      "desc": "_9_ Batardeau éventuel",
+      "u": "fft",
+      "qte": 1,
+      "pu": 4452.523353353852
+    },
+    {
+      "id": "B.1.1.8.__10",
+      "desc": "_10_ Enrochements berge au droit TA",
+      "u": "m³",
+      "qte": 24,
+      "pu": 521.0650828720892
+    },
+    {
+      "id": "B.1.1.8.__11",
+      "desc": "_11_ Vanne murale",
+      "u": "pce",
+      "qte": 1,
+      "pu": 3760.9610712568087
+    },
+    {
+      "id": "B.3.",
+      "desc": "Conduites",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.3.1.",
+      "desc": "Liaison entre les ouvrages",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.3.1.__1",
+      "desc": "_1_ Déblais",
+      "u": "m³",
+      "qte": 78.375,
+      "pu": 15.707551176194125
+    },
+    {
+      "id": "B.3.1.__2",
+      "desc": "_2_ Lit de pose",
+      "u": "m³",
+      "qte": 11.756250000000001,
+      "pu": 215.81167012901014
+    },
+    {
+      "id": "B.3.1.__3",
+      "desc": "_3_ Conduites",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.3.1.__3.1",
+      "desc": "_3.1_ Conduites PP DN200",
+      "u": "mct",
+      "qte": 51,
+      "pu": 133.0012919207879
+    },
+    {
+      "id": "B.3.1.__3.2",
+      "desc": "_3.2_ Manutention et pose conduites process",
+      "u": "mct",
+      "qte": 12,
+      "pu": 74.91343040287278
+    },
+    {
+      "id": "B.3.1.__4",
+      "desc": "_4_ Enrobage",
+      "u": "fft",
+      "qte": 1,
+      "pu": 5440.888205619836
+    },
+    {
+      "id": "B.3.2.",
+      "desc": "Recirculation des boues",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.3.2.__1",
+      "desc": "_1_ Déblais",
+      "u": "m³",
+      "qte": 9.9,
+      "pu": 21.281148783777542
+    },
+    {
+      "id": "B.3.2.__2",
+      "desc": "_2_ Lit de pose",
+      "u": "m³",
+      "qte": 1.4850000000000003,
+      "pu": 215.81360179407824
+    },
+    {
+      "id": "B.3.2.__3",
+      "desc": "_3_ Conduites",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.3.2.__3.1",
+      "desc": "_3.1_ Manutention et pose conduites process",
+      "u": "mct",
+      "qte": 12,
+      "pu": 74.91441056492216
+    },
+    {
+      "id": "B.3.2.__4",
+      "desc": "_4_ Enrobage",
+      "u": "m³",
+      "qte": 2.0186283305884594,
+      "pu": 248.1637523922583
+    },
+    {
+      "id": "B.3.3.",
+      "desc": "Extraction des boues",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.3.3.__1",
+      "desc": "_1_ Déblais",
+      "u": "m³",
+      "qte": 26.400000000000002,
+      "pu": 17.2937604512768
+    },
+    {
+      "id": "B.3.3.__2",
+      "desc": "_2_ Lit de pose",
+      "u": "m³",
+      "qte": 3.9600000000000004,
+      "pu": 215.8095038745375
+    },
+    {
+      "id": "B.3.3.__3",
+      "desc": "_3_ Enrobage",
+      "u": "m³",
+      "qte": 5.383008881569225,
+      "pu": 248.16410903522956
+    },
+    {
+      "id": "B.3.5.",
+      "desc": "Aération",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.3.5.__1",
+      "desc": "_1_ Déblais",
+      "u": "m³",
+      "qte": 14.3,
+      "pu": 19.31822401001563
+    },
+    {
+      "id": "B.3.5.__2",
+      "desc": "_2_ Lit de pose",
+      "u": "m³",
+      "qte": 2.1450000000000005,
+      "pu": 215.81171620737567
+    },
+    {
+      "id": "B.3.5.__3",
+      "desc": "_3_ Enrobage",
+      "u": "m³",
+      "qte": 1.4293097456106647,
+      "pu": 345.2165011163189
+    },
+    {
+      "id": "B.4.",
+      "desc": "Electricité",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.4.1.",
+      "desc": "Electricité générale",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.4.1.1.",
+      "desc": "Electricité générale suivant métré détaillé du soumissionaire",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.4.1.1.__1",
+      "desc": "_1_ Gaines (y compris chambres de tirage)",
+      "u": "mct",
+      "qte": 468,
+      "pu": 68.4610547364095
+    },
+    {
+      "id": "B.5.",
+      "desc": "Divers",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.5.5",
+      "desc": "Fournitures",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "B.5.5__1",
+      "desc": "_1_ Matériel d'entretien (2 brosses et ramassettes)",
+      "u": "fft",
+      "qte": 1,
+      "pu": 267.5993809695018
+    },
+    {
+      "id": "B.5.5__2",
+      "desc": "_2_ Matériel de sécurité (2m garde-corps mobile)",
+      "u": "fft",
+      "qte": 1,
+      "pu": 1337.986904847509
+    },
+    {
+      "id": "B.5.5__3",
+      "desc": "_3_ Reportage photo GC",
+      "u": "fft",
+      "qte": 1,
+      "pu": 676.8910285660689
+    },
+    {
+      "id": "C",
+      "desc": "MISE EN SERVICE",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "C.1.4",
+      "desc": "Essais à la plaque sur voiries et tout GC (essais FE, fondations, ...)",
+      "u": "SFAJ",
+      "qte": 1,
+      "pu": 3500
+    },
+    {
+      "id": "D",
+      "desc": "TRAVAUX COMPLEMENTAIRES",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "D.1.",
+      "desc": "Jonction avec le collecteur",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "D.1.__1",
+      "desc": "_1_ Terrassement",
+      "u": "m³",
+      "qte": 63,
+      "pu": 79.00328443019674
+    },
+    {
+      "id": "D.1.__2",
+      "desc": "_2_ Chambres de visite",
+      "u": "pce",
+      "qte": 1,
+      "pu": 9440.610432159168
+    },
+    {
+      "id": "D.1.__3",
+      "desc": "_3_ Tuyaux EU",
+      "u": "mct",
+      "qte": 24,
+      "pu": 392.605548926334
+    },
+    {
+      "id": "D.3.",
+      "desc": "Autres",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "D.3.__1",
+      "desc": "_1_ Voirie externe",
+      "u": "",
+      "qte": 0,
+      "pu": 0
+    },
+    {
+      "id": "D.3.__1.1",
+      "desc": "_1.1_ Préparation fond de coffre",
+      "u": "m²",
+      "qte": 193.75,
+      "pu": 2.2865050606794797
+    },
+    {
+      "id": "D.3.__1.2",
+      "desc": "_1.2_ Géotextile",
+      "u": "m²",
+      "qte": 193.75,
+      "pu": 3.949158346591373
+    },
+    {
+      "id": "D.3.__1.3",
+      "desc": "_1.3_ Sous-fondation type2 - ep=30cm",
+      "u": "m²",
+      "qte": 193.75,
+      "pu": 35.64089986329483
+    },
+    {
+      "id": "D.3.__1.4",
+      "desc": "_1.4_ Fondation type II - ep=20cm",
+      "u": "m²",
+      "qte": 155,
+      "pu": 29.700839084216682
+    },
+    {
+      "id": "D.3.__1.5",
+      "desc": "_1.5_ Revêtement en BA - ep=20cm",
+      "u": "m²",
+      "qte": 155,
+      "pu": 247.85091302769504
+    },
+    {
+      "id": "D.3.__1.6",
+      "desc": "_1.6_ Marquage",
+      "u": "m²",
+      "qte": 7.75,
+      "pu": 133.79720648432627
+    },
+    {
+      "id": "D.3.__1.7",
+      "desc": "_1.7_ Signalisation",
+      "u": "fft",
+      "qte": 1,
+      "pu": 1248.773927187045
+    },
+    {
+      "id": "D.3.__2",
+      "desc": "_2_ Contrebutage e déchets de carrière",
+      "u": "m³",
+      "qte": 23.375000000000004,
+      "pu": 71.47247285528908
+    },
+    {
+      "id": "D.3.__3",
+      "desc": "_3_ Déblai jusque fond de coffre",
+      "u": "m³",
+      "qte": 162.1125,
+      "pu": 69.8932860940512
+    },
+    {
+      "id": "D.3.__4",
+      "desc": "_4_ Jonction voirie existante",
+      "u": "fft",
+      "qte": 1,
+      "pu": 2442.500797220608
+    }
+  ],
+  "avenants": [],
+  "tronconsEgout": [],
+  "compteurTroncons": 0,
+  "ordreTroncons": 0,
+  "carnetMesurage": {
+    "lignesManuelles": [
+      {
+        "id": "lm_1792569925792",
+        "posteId": "A.1.1.",
+        "libelle": "provisions ",
+        "quantite": 0.7,
+        "detailFormule": "0,7"
+      },
+      {
+        "id": "lm_1792569967406",
+        "posteId": "A.1.3.__1",
+        "libelle": "realisation en attente de recollement",
+        "quantite": 0.5,
+        "detailFormule": "0,5"
+      },
+      {
+        "id": "lm_1792570000996",
+        "posteId": "A.1.3.__2",
+        "libelle": "Presque tout validé par seco donc provision",
+        "quantite": 0.7,
+        "detailFormule": "0,7"
+      },
+      {
+        "id": "lm_1792570039864",
+        "posteId": "A.1.3.__3",
+        "libelle": "raccordement du chantier",
+        "quantite": 1,
+        "detailFormule": "1"
+      },
+      {
+        "id": "lm_1792570066403",
+        "posteId": "A.1.3.__4",
+        "libelle": "mise en place mais toujours utile",
+        "quantite": 0.7,
+        "detailFormule": "0,7"
+      },
+      {
+        "id": "lm_1792570102655",
+        "posteId": "A.1.3.__5",
+        "libelle": "Mise en place mais toujours utile",
+        "quantite": 0.7,
+        "detailFormule": "0.7"
+      },
+      {
+        "id": "lm_1792570123684",
+        "posteId": "A.1.3.__6",
+        "libelle": "",
+        "quantite": 0,
+        "detailFormule": "0;7"
+      },
+      {
+        "id": "lm_1792570144744",
+        "posteId": "A.1.3.__8",
+        "libelle": "",
+        "quantite": 1,
+        "detailFormule": "1"
+      },
+      {
+        "id": "lm_1792570181542",
+        "posteId": "A.3.1.__1",
+        "libelle": "",
+        "quantite": 750,
+        "detailFormule": "750"
+      },
+      {
+        "id": "lm_1792570209053",
+        "posteId": "A.3.1.__2",
+        "libelle": "",
+        "quantite": 2668.05,
+        "detailFormule": "2668,05"
+      },
+      {
+        "id": "lm_1792570242846",
+        "posteId": "A.3.1.__3",
+        "libelle": "10%",
+        "quantite": 41,
+        "detailFormule": "41"
+      },
+      {
+        "id": "lm_1792570354132",
+        "posteId": "A.3.4.__1",
+        "libelle": "sous les pompe",
+        "quantite": 8.8,
+        "detailFormule": "8×5.5×0.2m"
+      },
+      {
+        "id": "lm_1792575948932",
+        "posteId": "B.1.1.4.__1",
+        "libelle": "",
+        "quantite": 44.06,
+        "detailFormule": "44,06"
+      },
+      {
+        "id": "lm_1792575989144",
+        "posteId": "B.1.1.4.__2.1",
+        "libelle": "",
+        "quantite": 66.68,
+        "detailFormule": "66,68"
+      },
+      {
+        "id": "lm_1792576019546",
+        "posteId": "B.1.1.4.__2.2",
+        "libelle": "",
+        "quantite": 19449.36,
+        "detailFormule": "19449,36"
+      },
+      {
+        "id": "lm_1792576045829",
+        "posteId": "B.1.1.4.__3.1",
+        "libelle": "",
+        "quantite": 54.16,
+        "detailFormule": "54,16"
+      },
+      {
+        "id": "lm_1792576119367",
+        "posteId": "B.1.1.4.__2.2",
+        "libelle": "",
+        "quantite": 1253.34,
+        "detailFormule": "1253,34"
+      },
+      {
+        "id": "lm_1792576155995",
+        "posteId": "B.1.1.4.__3.3",
+        "libelle": "",
+        "quantite": 9.64,
+        "detailFormule": "9,64"
+      },
+      {
+        "id": "lm_1792576190938",
+        "posteId": "B.1.1.4.__3.4",
+        "libelle": "",
+        "quantite": 0.04,
+        "detailFormule": "0,04"
+      },
+      {
+        "id": "lm_1792576232778",
+        "posteId": "B.1.1.5.__1",
+        "libelle": "",
+        "quantite": 14.21,
+        "detailFormule": "14,21"
+      },
+      {
+        "id": "lm_1792576280270",
+        "posteId": "B.1.1.5.__2.1",
+        "libelle": "",
+        "quantite": 5.04,
+        "detailFormule": "5,04"
+      },
+      {
+        "id": "lm_1792576311348",
+        "posteId": "B.1.1.5.__2.2",
+        "libelle": "",
+        "quantite": 5775.21,
+        "detailFormule": "5775,21"
+      },
+      {
+        "id": "lm_1792576345517",
+        "posteId": "B.1.1.5.__2.4",
+        "libelle": "",
+        "quantite": 1,
+        "detailFormule": "1"
+      },
+      {
+        "id": "lm_1792576397285",
+        "posteId": "B.1.1.5.__3.2",
+        "libelle": "X0,3",
+        "quantite": 107.23,
+        "detailFormule": "107,23"
+      },
+      {
+        "id": "lm_1792576434389",
+        "posteId": "B.1.1.5.__3.3",
+        "libelle": "",
+        "quantite": 2043.52,
+        "detailFormule": "2043,52"
+      },
+      {
+        "id": "lm_1792576475091",
+        "posteId": "B.1.1.7.__1",
+        "libelle": "",
+        "quantite": 3.5,
+        "detailFormule": "3,5"
+      }
+    ],
+    "statutsLignes": {
+      "manuelle_lm_1792569925792": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792569967406": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792570000996": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792570039864": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792570066403": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792570102655": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792570123684": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792570144744": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792570181542": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792570209053": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792570242846": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792570354132": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792575948932": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792575989144": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792576019546": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792576045829": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792576119367": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792576155995": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792576190938": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792576232778": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792576280270": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792576311348": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792576345517": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792576397285": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792576434389": {
+        "porteeA": null,
+        "coche": true
+      },
+      "manuelle_lm_1792576475091": {
+        "porteeA": null,
+        "coche": true
+      }
+    },
+    "overrides": {
+      "manuelle_lm_1792569925792": {
+        "posteId": "A.1.1.__1"
+      }
+    },
+    "cvAutoGeneres": []
+  },
+  "historiqueEA": [],
+  "delais": {
+    "os": "2026-08-05",
+    "base": 200,
+    "unite": "JO",
+    "finCalendrier": "2026-11-27",
+    "joursMarques": {
+      "2026-08-28": "intemperie",
+      "2026-10-23": "intemperie",
+      "2026-11-05": "intemperie",
+      "2026-11-18": "intemperie",
+      "2026-11-17": "intemperie",
+      "2026-11-23": "intemperie",
+      "2026-11-24": "intemperie",
+      "2026-11-20": "intemperie",
+      "2026-11-25": "intemperie",
+      "2026-11-26": "intemperie",
+      "2026-11-27": "intemperie"
+    },
+    "delaisCompl": [],
+    "arrets": [],
+    "mesDuree": 90,
+    "mesUnite": "JC",
+    "dateMes": "",
+    "observationsOverrides": {}
+  },
+  "configVoirie": {
+    "parTroncon": {}
+  },
+  "configDemolition": {
+    "parTroncon": {}
+  }
+}

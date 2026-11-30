@@ -69,6 +69,10 @@ import {
   computeChantierJdtSummary,
   formatPeriodRecapLine,
 } from './utils/jdtStatus';
+import {
+  isProjectControlerJson,
+  parseProjectControlerData,
+} from './utils/projectControlerImport';
 import { exportShareableHTML } from './utils/shareHtml';
 import {
   formatSignatureMethodLabel,
@@ -186,6 +190,8 @@ export default function App() {
 
   const [chantierModalOpen, setChantierModalOpen] = useState(false);
   const [editingChantier, setEditingChantier] = useState<Chantier | null>(null);
+  const [prefillChantier, setPrefillChantier] =
+    useState<Partial<Chantier> | null>(null);
   const [shareAccessModalOpen, setShareAccessModalOpen] = useState(false);
   const [standbyModalState, setStandbyModalState] = useState<{
     chantier: Chantier;
@@ -960,9 +966,11 @@ export default function App() {
       });
       if (options?.keepOpen) {
         setEditingChantier(saved);
+        setPrefillChantier(null);
       } else {
         setChantierModalOpen(false);
         setEditingChantier(null);
+        setPrefillChantier(null);
       }
       if (view === 'chantier' && currentChantierId === saved.id) {
         setCurrentChantierId(saved.id);
@@ -2004,16 +2012,52 @@ export default function App() {
   const handleImportJsonFile = async (file: File) => {
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text) as Partial<DB>;
-      if (!Array.isArray(parsed.chantiers) || !Array.isArray(parsed.journaux)) {
+      const parsed = JSON.parse(text) as unknown;
+
+      if (isProjectControlerJson(parsed)) {
+        const pc = parseProjectControlerData(parsed);
+        setEditingChantier(null);
+        setPrefillChantier({
+          pseudo: pc.pseudo,
+          numero: pc.numero,
+          projet: pc.projet,
+          entrepriseNom: pc.entrepriseNom,
+          entrepriseAdresse: pc.entrepriseAdresse,
+          references: pc.references,
+          adresseChantier: pc.adresseChantier,
+          preposeSurveillance: pc.preposeSurveillance,
+          postes: Array.from(
+            new Set([...STANDARD_TRAVAUX_PRESETS, ...pc.postes])
+          ),
+        });
+        setChantierModalOpen(true);
+        const label = pc.pseudo || pc.numero || pc.projet || 'Project-Controler';
+        notify(
+          `« ${label} » importé (${pc.postes.length} poste(s)) — vérifiez les infos puis créez le chantier.`,
+          'success'
+        );
+        return;
+      }
+
+      const dbParsed = parsed as Partial<DB>;
+      if (
+        !dbParsed ||
+        !Array.isArray(dbParsed.chantiers) ||
+        !Array.isArray(dbParsed.journaux)
+      ) {
         throw new Error('Format JSON invalide.');
       }
       setPendingJsonImport({
-        chantiers: parsed.chantiers,
-        journaux: parsed.journaux,
+        chantiers: dbParsed.chantiers,
+        journaux: dbParsed.journaux,
       });
-    } catch {
-      notify('Fichier JSON invalide ou illisible.', 'error');
+    } catch (err) {
+      notify(
+        err instanceof Error && err.message !== 'Format JSON invalide.'
+          ? err.message
+          : 'Fichier JSON invalide ou illisible.',
+        'error'
+      );
     }
   };
 
@@ -2335,9 +2379,11 @@ export default function App() {
               onReopenChantier={(ch) => void handleReopenChantier(ch)}
               onNewChantier={() => {
                 setEditingChantier(null);
+                setPrefillChantier(null);
                 setChantierModalOpen(true);
               }}
               onEditChantier={(ch) => {
+                setPrefillChantier(null);
                 setEditingChantier(ch);
                 setChantierModalOpen(true);
               }}
@@ -2372,6 +2418,7 @@ export default function App() {
                 setCurrentChantierId(null);
               }}
               onEditChantier={() => {
+                setPrefillChantier(null);
                 setEditingChantier(currentChantier);
                 setChantierModalOpen(true);
               }}
@@ -2498,12 +2545,14 @@ export default function App() {
       <ChantierModal
         open={chantierModalOpen}
         editingChantier={editingChantier}
+        prefillChantier={prefillChantier}
         defaultPrepose={effectiveProfile.defaultPrepose}
         defaultHoraireDebut={effectiveProfile.defaultHoraireDebut}
         defaultHoraireFin={effectiveProfile.defaultHoraireFin}
         onClose={() => {
           setChantierModalOpen(false);
           setEditingChantier(null);
+          setPrefillChantier(null);
         }}
         onSave={handleSaveChantier}
         onNotify={notify}
