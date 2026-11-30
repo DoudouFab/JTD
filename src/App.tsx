@@ -1433,12 +1433,12 @@ export default function App() {
     const hasJcOnly = sortedPeriods.every((p) => p.kind === 'jc');
     if (hasJcOnly && !resumeJournal) {
       notify(
-        `Congé Entreprise (JC) enregistré en 1 page récapitulative (${fmtDateJJMMAA(sortedPeriods[0]?.startDate)}).`,
+        `Congé Entreprise (C) enregistré en 1 page récapitulative (${fmtDateJJMMAA(sortedPeriods[0]?.startDate)}).`,
         'success'
       );
     } else if (resumeJournal) {
       notify(
-        `${hasJcOnly ? 'Congés (JC)' : 'Statage'} enregistré en 1 page · reprise au ${fmtDateJJMMAA(params.resumeDate)}.`,
+        `${hasJcOnly ? 'Congés (C)' : 'Statage'} enregistré en 1 page · reprise au ${fmtDateJJMMAA(params.resumeDate)}.`,
         'success'
       );
     } else {

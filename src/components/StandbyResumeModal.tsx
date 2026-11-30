@@ -139,7 +139,7 @@ export function StandbyResumeModal({
     e.preventDefault();
     for (let i = 0; i < periods.length; i += 1) {
       const p = periods[i];
-      const label = p.kind === 'jc' ? 'du JC' : 'du statage';
+      const label = p.kind === 'jc' ? 'du congé (C)' : 'du statage';
       if (!p.startDate || !p.endDate) {
         setErrorMsg(
           `Veuillez renseigner les deux dates ${label} #${i + 1}.`
@@ -210,8 +210,8 @@ export function StandbyResumeModal({
             <div className="min-w-0">
               <h2 className="text-base font-extrabold text-slate-900 truncate">
                 {initialKind === 'jc' && !isCurrentlyStandby
-                  ? 'Congés Entreprise (JC) & périodes'
-                  : 'Reprise de chantier, statage & JC'}
+                  ? 'Congés Entreprise (C) & périodes'
+                  : 'Reprise de chantier, statage & C'}
               </h2>
               <p className="text-xs text-slate-500 truncate">
                 {chantier.numero ? `Chantier ${chantier.numero} · ` : ''}
@@ -235,7 +235,7 @@ export function StandbyResumeModal({
         >
           <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700 leading-relaxed">
             Pour chaque période (<strong>Staté</strong> ou{' '}
-            <strong>JC — Congé Entreprise</strong>), <strong>1 seule page récapitulative</strong>{' '}
+            <strong>C — Congé Entreprise</strong>), <strong>1 seule page récapitulative</strong>{' '}
             est créée à la première date avec les dates concernées, et tous les
             jours intermédiaires sont sautés automatiquement.
           </div>
@@ -260,7 +260,7 @@ export function StandbyResumeModal({
                   className="min-h-[34px] px-2.5 rounded-lg border border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  JC (Congé)
+                  C (Congé)
                 </button>
               </div>
             </div>
@@ -296,7 +296,7 @@ export function StandbyResumeModal({
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        JC (Congés)
+                        C (Congés)
                       </button>
                     </div>
                   </div>
@@ -411,7 +411,7 @@ export function StandbyResumeModal({
           {existingPeriods.length > 0 && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Statages &amp; JC déjà enregistrés ({existingPeriods.length})
+                Statages &amp; congés (C) déjà enregistrés ({existingPeriods.length})
               </div>
               {existingPeriods.map((ep) => (
                 <div

@@ -86,18 +86,18 @@ function getStoredColsMode(): GridColumnsMode {
 function getGridClass(mode: GridColumnsMode): string {
   switch (mode) {
     case '1':
-      return 'grid grid-cols-1 gap-3';
+      return 'grid grid-cols-1 gap-2.5';
     case '2':
-      return 'grid grid-cols-1 sm:grid-cols-2 gap-3';
+      return 'grid grid-cols-2 gap-2.5';
     case '3':
-      return 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3';
+      return 'grid grid-cols-2 sm:grid-cols-3 gap-2.5';
     case '4':
-      return 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3';
+      return 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5';
     case '5':
-      return 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3';
+      return 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5';
     case 'auto':
     default:
-      return 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3';
+      return 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5';
   }
 }
 
@@ -359,284 +359,239 @@ export function ChantiersView({
     const isTodayDone = !isStandby && !isArchived && summary.todayCompleted;
     const remainingDays = summary.remainingToValidateCount;
 
+    const periodsSummary = (() => {
+      if (!ch.standbyPeriods?.length) return '';
+      const sb = ch.standbyPeriods.filter((p) => (p.kind || 'standby') === 'standby').length;
+      const jc = ch.standbyPeriods.filter((p) => p.kind === 'jc').length;
+      return [sb > 0 ? `${sb} stat.` : '', jc > 0 ? `${jc} C` : '']
+        .filter(Boolean)
+        .join(' · ');
+    })();
+
+    const metaLine = [
+      ch.entrepriseNom,
+      summary.latestJournal
+        ? `${fmtDateJJMMAA(summary.latestJournal.date)} (${summary.journalCount}p)`
+        : `${summary.journalCount} p.`,
+      isStandby && ch.standbySince ? `depuis ${fmtDateJJMMAA(ch.standbySince)}` : '',
+      periodsSummary,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
     return (
       <article
         key={ch.id}
         onClick={() => onSelectChantier(ch.id)}
-        className={`group rounded-xl border bg-white p-3 transition-all cursor-pointer flex flex-col justify-between ${
+        className={`group rounded-xl border bg-white p-2.5 sm:p-3 min-h-[178px] sm:min-h-[190px] transition-all cursor-pointer flex flex-col justify-between ${
           isTodayDone
-            ? 'border-emerald-300/90 hover:border-emerald-400 shadow-xs'
+            ? 'border-emerald-300 bg-emerald-50/20 hover:border-emerald-400'
             : isStandby
-              ? 'border-amber-300/90 hover:border-amber-400'
+              ? 'border-amber-300 bg-amber-50/20 hover:border-amber-400'
               : isArchived
-                ? 'border-slate-200 bg-slate-50/40 hover:border-slate-300'
-                : 'border-slate-200 hover:border-[#0a5b9c]/50 hover:shadow-sm'
+                ? 'border-slate-200 bg-slate-50/50 hover:border-slate-300'
+                : 'border-slate-200 hover:border-[#0a5b9c]/50 hover:shadow-xs'
         }`}
       >
-        <div className="space-y-2.5">
-          {/* Compact Top Visual JDT Status Strip */}
-          {isArchived ? (
-            <div className="rounded-lg bg-slate-100 px-2.5 py-1.5 flex items-center justify-between gap-1.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 truncate">
-                <FolderArchive className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                <span className="truncate">Clôturé</span>
-              </div>
-              {ch.closedAt && (
-                <span className="text-[10px] font-semibold text-slate-500 tabular-nums shrink-0">
-                  {fmtDateFR(ch.closedAt)}
+        {/* Top Status + Square Card Identity */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1 min-w-0">
+              {isArchived ? (
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-600 tabular-nums">
+                  <FolderArchive className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span className="truncate">
+                    {ch.closedAt ? fmtDateJJMMAA(ch.closedAt) : 'Clôturé'}
+                  </span>
+                </span>
+              ) : isStandby ? (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-extrabold">
+                  <PauseCircle className="w-3 h-3 shrink-0" />
+                  Staté
+                </span>
+              ) : isTodayDone ? (
+                <span
+                  className="inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 tabular-nums"
+                  title={
+                    remainingDays > 0
+                      ? `Aujourd’hui terminé · ${remainingDays} jour(s) antérieur(s) à valider`
+                      : 'Journal du jour terminé'
+                  }
+                >
+                  <span className="w-5 h-5 rounded-full bg-emerald-600 text-white inline-flex items-center justify-center shadow-xs shrink-0">
+                    <Check className="w-3 h-3 stroke-[3]" />
+                  </span>
+                  {remainingDays > 0 && (
+                    <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-900">
+                      {remainingDays}
+                    </span>
+                  )}
+                </span>
+              ) : hasOpenJdt && remainingDays > 0 ? (
+                <span
+                  className="inline-flex items-center justify-center min-w-[24px] h-5 px-1.5 rounded-md bg-amber-600 text-white font-extrabold text-[11px] tabular-nums shadow-xs"
+                  title={`${remainingDays} jour(s) à valider`}
+                >
+                  {remainingDays} j.
+                </span>
+              ) : hasOpenJdt ? (
+                <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#0a5b9c]">
+                  <Check className="w-3 h-3 shrink-0" />
+                  À jour
+                </span>
+              ) : (
+                <span className="text-[10px] font-semibold text-slate-400">
+                  JDT N° 1
                 </span>
               )}
             </div>
-          ) : isStandby ? (
-            <div className="rounded-lg bg-amber-50 border border-amber-200/80 px-2.5 py-1.5 flex items-center justify-between gap-1.5">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <PauseCircle className="w-4 h-4 text-amber-700 shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-[11px] font-extrabold text-amber-950 truncate">
-                    Staté (stand-by)
-                  </div>
-                  <div className="text-[10px] font-medium text-amber-800 tabular-nums truncate">
-                    {ch.standbySince
-                      ? `Depuis ${fmtDateFR(ch.standbySince)}`
-                      : 'Décompte suspendu'}
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : isTodayDone ? (
-            <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 flex items-center justify-between gap-1.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <Check className="w-3.5 h-3.5 stroke-[3]" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-[11px] font-extrabold text-emerald-900 truncate">
-                    Terminé
-                  </div>
-                  <div className="text-[10px] font-medium text-emerald-700 tabular-nums truncate">
-                    {remainingDays > 0
-                      ? `OK · ${remainingDays} à valider`
-                      : `${fmtDateJJMMAA(summary.todayJournal?.date)} OK`}
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : hasOpenJdt && remainingDays > 0 ? (
-            <div className="rounded-lg bg-amber-50/90 border border-amber-200 px-2.5 py-1.5 flex items-center justify-between gap-1.5">
-              <div className="min-w-0">
-                <div className="text-[11px] font-extrabold text-amber-950 truncate">
-                  {remainingDays} j. à valider
-                </div>
-                <div className="text-[10px] font-medium text-amber-800 tabular-nums truncate">
-                  {summary.todayJournal
-                    ? `${fmtDateJJMMAA(summary.todayJournal.date)} en cours`
-                    : summary.missingWorkdaysCount > 0
-                      ? `${summary.missingWorkdaysCount} manquant(s)`
-                      : `${summary.inProgressCount} en cours`}
-                </div>
-              </div>
-              <div className="w-7 h-7 rounded-lg bg-amber-600 text-white font-extrabold text-xs flex items-center justify-center tabular-nums shrink-0 shadow-xs">
-                {remainingDays}
-              </div>
-            </div>
-          ) : hasOpenJdt ? (
-            <div className="rounded-lg bg-[#0a5b9c]/[0.06] border border-[#0a5b9c]/20 px-2.5 py-1.5 flex items-center justify-between gap-1.5">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <Check className="w-3.5 h-3.5 text-[#0a5b9c] shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-[11px] font-bold text-[#0a5b9c] truncate">
-                    À jour
-                  </div>
-                  <div className="text-[10px] text-slate-600 tabular-nums truncate">
-                    {summary.latestJournal
-                      ? `${fmtDateJJMMAA(summary.latestJournal.date)} · N° ${summary.latestJournal.journalNum}`
-                      : 'Prêt'}
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-lg bg-slate-100/80 px-2.5 py-1.5 flex items-center justify-between gap-1.5">
-              <span className="text-[11px] font-semibold text-slate-600 truncate">
-                JDT non ouvert
-              </span>
-              <span className="text-[10px] font-mono text-slate-500">N° 1</span>
-            </div>
-          )}
+            <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-[#0a5b9c] shrink-0 transition-colors" />
+          </div>
 
-          {/* Dossier Identity */}
           <div>
-            <div className="flex items-start justify-between gap-1.5">
-              <div className="min-w-0">
-                <div className="text-[11px] font-mono font-semibold text-[#0a5b9c] uppercase tracking-wide truncate">
-                  {ch.numero || 'Sans N°'}
-                  {ch.references ? ` · ${ch.references}` : ''}
-                </div>
-                <h2 className="text-base font-black text-slate-900 mt-0.5 line-clamp-2 leading-snug tracking-tight group-hover:text-[#0a5b9c] transition-colors">
-                  {getChantierDisplayTitle(ch)}
-                </h2>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-[#0a5b9c] shrink-0 mt-0.5 transition-colors" />
+            <div className="text-[10px] font-mono font-semibold text-[#0a5b9c] uppercase tracking-wide truncate">
+              {ch.numero || 'Sans N°'}
             </div>
-
-            <div className="mt-1.5 space-y-0.5 text-[11px] text-slate-600">
-              <div className="truncate font-semibold text-slate-700">
-                {ch.entrepriseNom || '—'}
-              </div>
-              <div className="flex items-center justify-between gap-1.5 text-slate-500 tabular-nums">
-                <span className="truncate">
-                  {summary.latestJournal
-                    ? `${fmtDateJJMMAA(summary.latestJournal.date)} · N° ${summary.latestJournal.journalNum}`
-                    : ch.preposeSurveillance || '—'}
-                </span>
-                <span className="shrink-0 font-semibold text-slate-700">
-                  {summary.journalCount} p.
-                </span>
-              </div>
-              {(ch.standbyPeriods?.length || 0) > 0 && (
-                <div className="text-[10px] text-amber-800 font-medium tabular-nums truncate">
-                  {(() => {
-                    const sb = ch.standbyPeriods!.filter((p) => (p.kind || 'standby') === 'standby').length;
-                    const jc = ch.standbyPeriods!.filter((p) => p.kind === 'jc').length;
-                    return [
-                      sb > 0 ? `${sb} statage${sb > 1 ? 's' : ''}` : '',
-                      jc > 0 ? `${jc} JC` : '',
-                    ].filter(Boolean).join(' · ');
-                  })()}
-                </div>
-              )}
-            </div>
+            <h2 className="text-[13px] sm:text-sm font-extrabold text-slate-900 mt-0.5 line-clamp-2 leading-snug tracking-tight group-hover:text-[#0a5b9c] transition-colors">
+              {getChantierDisplayTitle(ch)}
+            </h2>
+            <p className="mt-1 text-[10px] sm:text-[11px] text-slate-500 line-clamp-2 leading-tight tabular-nums">
+              {metaLine}
+            </p>
           </div>
         </div>
 
-        {/* Footer Actions */}
+        {/* Bottom Actions */}
         <div
-          className="mt-3 pt-2.5 border-t border-slate-100 space-y-2"
+          className="mt-2.5 pt-2 border-t border-slate-100 space-y-1.5"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Primary & Lifecycle Row */}
           {canAuthor && !isArchived && (
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="space-y-1">
               {!isStandby ? (
                 <button
                   type="button"
                   onClick={() => onOpenTodayJournal(ch)}
-                  className={`flex-1 min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                  className={`w-full h-7 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
                     isTodayDone
                       ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                       : 'bg-[#0a5b9c] hover:bg-[#063f6e] text-white'
                   }`}
                 >
-                  {summary.journalCount === 0
-                    ? 'Ouvrir N° 1'
-                    : isTodayDone
-                      ? 'Voir ✓'
-                      : 'Rédiger'}
+                  {summary.journalCount === 0 ? (
+                    'Ouvrir N° 1'
+                  ) : isTodayDone ? (
+                    <>
+                      <Check className="w-3 h-3 stroke-[3]" />
+                      <span>Voir</span>
+                    </>
+                  ) : (
+                    'Rédiger'
+                  )}
                 </button>
               ) : isOwner ? (
                 <button
                   type="button"
                   onClick={() => onOpenResumeModal(ch)}
-                  className="flex-1 min-h-[34px] px-2.5 rounded-lg bg-[#0a5b9c] hover:bg-[#063f6e] text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                  className="w-full h-7 px-2 rounded-lg bg-[#0a5b9c] hover:bg-[#063f6e] text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
                 >
-                  <Play className="w-3 h-3" />
+                  <Play className="w-3 h-3 shrink-0" />
                   Reprendre
                 </button>
               ) : null}
 
               {isOwner && !isStandby && (
-                <button
-                  type="button"
-                  onClick={() => onPutChantierStandby(ch)}
-                  title="Mettre le JDT en stand-by (chantier staté)"
-                  className="min-h-[34px] px-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <PauseCircle className="w-3 h-3" />
-                  Staté
-                </button>
-              )}
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onPutChantierStandby(ch)}
+                    title="Mettre le JDT en stand-by (chantier staté)"
+                    className="flex-1 h-6 px-1.5 rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[10px] font-bold inline-flex items-center justify-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    <PauseCircle className="w-2.5 h-2.5 shrink-0" />
+                    Staté
+                  </button>
 
-              {isOwner && !isStandby && onOpenJcModal && (
-                <button
-                  type="button"
-                  onClick={() => onOpenJcModal(ch)}
-                  title="Encoder des congés entreprise (JC) en 1 page récapitulative"
-                  className="min-h-[34px] px-2 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <CalendarOff className="w-3 h-3" />
-                  JC
-                </button>
-              )}
+                  {onOpenJcModal && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenJcModal(ch)}
+                      title="Encoder des congés entreprise (C) en 1 page récapitulative"
+                      className="h-6 px-1.5 rounded-md border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 text-[10px] font-bold inline-flex items-center justify-center gap-0.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
+                    >
+                      <CalendarOff className="w-2.5 h-2.5 shrink-0" />
+                      C
+                    </button>
+                  )}
 
-              {isOwner && !isStandby && (
-                <button
-                  type="button"
-                  onClick={() => onOpenResumeModal(ch)}
-                  title="Encoder des dates de statage et reprendre le suivi"
-                  className="min-h-[34px] px-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <CalendarClock className="w-3 h-3 text-[#0a5b9c]" />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenResumeModal(ch)}
+                    title="Encoder des dates de statage et reprendre le suivi"
+                    aria-label="Encoder des dates de statage"
+                    className="h-6 w-6 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                  >
+                    <CalendarClock className="w-3 h-3 text-[#0a5b9c]" />
+                  </button>
+                </div>
               )}
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-1.5">
-            <div className="text-[10px] text-slate-500 tabular-nums truncate flex items-center gap-1 min-w-0">
+          <div className="flex items-center justify-between gap-1">
+            <div className="text-[10px] text-slate-400 tabular-nums truncate flex items-center gap-1 min-w-0">
               {isOwner ? (
                 <>
-                  <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+                  <Lock className="w-2.5 h-2.5 shrink-0" />
                   <span className="truncate">
                     {(ch.delegateEmails?.length || 0) > 0
-                      ? `Remplaçant (${ch.delegateName || ch.delegateEmails![0]})`
+                      ? `Dél. ${ch.delegateName || ch.delegateEmails![0]}`
                       : (ch.readerIds?.length || 0) +
                             (ch.readerEmails?.length || 0) >
                           0
-                        ? `${(ch.readerIds?.length || 0) + (ch.readerEmails?.length || 0)} lecteur(s)`
-                        : 'Personnel'}
+                        ? `${(ch.readerIds?.length || 0) + (ch.readerEmails?.length || 0)} lect.`
+                        : 'Perso'}
                   </span>
                 </>
               ) : isDelegate ? (
                 <>
-                  <UserCheck className="w-3 h-3 text-indigo-600 shrink-0" />
+                  <UserCheck className="w-2.5 h-2.5 text-indigo-600 shrink-0" />
                   <span className="text-indigo-700 font-semibold truncate">
-                    Rédacteur délégué
+                    Remplaçant
                   </span>
                 </>
               ) : (
                 <>
-                  <Clock className="w-3 h-3 text-amber-600 shrink-0" />
+                  <Clock className="w-2.5 h-2.5 text-amber-600 shrink-0" />
                   <span className="text-amber-800 font-medium truncate">
                     {shareInfo
-                      ? `Lecture · ${new Date(
-                          shareInfo.expiresAtMs
-                        ).toLocaleDateString('fr-BE')}`
-                      : 'Lecture & signature'}
+                      ? `Lect. ${fmtDateFR(new Date(shareInfo.expiresAtMs).toISOString().slice(0, 10))}`
+                      : 'Lecture'}
                   </span>
                 </>
               )}
             </div>
 
             {isOwner && (
-              <div className="flex items-center gap-0.5 shrink-0 -mr-1">
+              <div className="flex items-center gap-0.5 shrink-0 -mr-0.5">
                 {!isArchived ? (
                   <button
                     type="button"
                     onClick={() => onArchiveChantier(ch)}
-                    className="min-h-[30px] px-2 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                    className="h-6 px-1.5 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-[10px] font-semibold inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
                     title="Clôturer le JDT et classer dans les archives"
                   >
-                    <Archive className="w-3 h-3 text-slate-500" />
-                    Clôturer
+                    <Archive className="w-2.5 h-2.5 text-slate-500" />
+                    <span className="hidden sm:inline">Clôturer</span>
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => onReopenChantier(ch)}
-                    className="min-h-[30px] px-2 rounded-md border border-[#0a5b9c]/35 bg-[#0a5b9c]/[0.06] hover:bg-[#0a5b9c]/10 text-[#0a5b9c] text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                    className="h-6 px-1.5 rounded border border-[#0a5b9c]/35 bg-[#0a5b9c]/[0.06] hover:bg-[#0a5b9c]/10 text-[#0a5b9c] text-[10px] font-semibold inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
                     title="Réouvrir le suivi de ce chantier"
                   >
-                    <ArchiveRestore className="w-3 h-3" />
+                    <ArchiveRestore className="w-2.5 h-2.5" />
                     Réouvrir
                   </button>
                 )}
@@ -644,20 +599,20 @@ export function ChantiersView({
                 <button
                   type="button"
                   onClick={() => onEditChantier(ch)}
-                  className="min-h-[30px] min-w-[30px] flex items-center justify-center rounded-md text-slate-400 hover:text-[#0a5b9c] hover:bg-slate-100 cursor-pointer"
+                  className="h-6 w-6 flex items-center justify-center rounded text-slate-400 hover:text-[#0a5b9c] hover:bg-slate-100 cursor-pointer"
                   title="Modifier le chantier"
                   aria-label="Modifier le chantier"
                 >
-                  <Pencil className="w-3.5 h-3.5" />
+                  <Pencil className="w-3 h-3" />
                 </button>
                 <button
                   type="button"
                   onClick={() => onDeleteChantier(ch)}
-                  className="min-h-[30px] min-w-[30px] flex items-center justify-center rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                  className="h-6 w-6 flex items-center justify-center rounded text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
                   title="Supprimer le chantier"
                   aria-label="Supprimer le chantier"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-3 h-3" />
                 </button>
               </div>
             )}
@@ -668,7 +623,7 @@ export function ChantiersView({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Local-to-Cloud One-Click Migration Banner */}
       {isColleagueOrAdmin && localMigrationCount > 0 && (
         <div className="rounded-2xl border border-[#0a5b9c]/30 bg-[#0a5b9c]/[0.06] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -863,8 +818,8 @@ export function ChantiersView({
           </div>
 
           {/* Column selector (Auto or 1..5 columns) */}
-          <div className="hidden sm:flex items-center gap-1 p-1 rounded-xl bg-slate-200/75 border border-slate-200 shrink-0">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 px-2">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/75 border border-slate-200 shrink-0 self-start md:self-auto">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 px-1.5">
               Col.
             </span>
             {(['auto', '1', '2', '3', '4', '5'] as const).map((colVal) => (
@@ -877,7 +832,9 @@ export function ChantiersView({
                     ? 'Disposition automatique selon la largeur d’écran'
                     : `Afficher sur ${colVal} colonne${colVal === '1' ? '' : 's'}`
                 }
-                className={`min-h-[32px] px-2.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                className={`min-h-[30px] px-2 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                  colVal === '4' || colVal === '5' ? 'hidden sm:inline-flex items-center' : ''
+                } ${
                   gridCols === colVal
                     ? 'bg-white text-[#0a5b9c] shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'

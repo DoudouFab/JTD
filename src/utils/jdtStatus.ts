@@ -56,8 +56,8 @@ export function formatJcLine(
 ): string {
   const sameDay = !endDate || startDate === endDate;
   const base = sameDay
-    ? `Congé Entreprise (JC) le ${fmtDateFR(startDate)}`
-    : `Congé Entreprise (JC) du ${fmtDateFR(startDate)} au ${fmtDateFR(endDate)}`;
+    ? `Congé Entreprise (C) le ${fmtDateFR(startDate)}`
+    : `Congé Entreprise (C) du ${fmtDateFR(startDate)} au ${fmtDateFR(endDate)}`;
   const cleanNote = (note || '').trim();
   return cleanNote ? `${base} (${cleanNote})` : base;
 }
@@ -79,7 +79,7 @@ export function detectJournalPeriodKind(j: Journal): 'standby' | 'jc' | null {
   }
   const firstLine = (j.travaux?.[0] || '').trim();
   if (/^Chantier staté du /i.test(firstLine)) return 'standby';
-  if (/^Congé Entreprise \(JC\)/i.test(firstLine)) return 'jc';
+  if (/^Congé Entreprise \((?:C|JC)\)/i.test(firstLine)) return 'jc';
   return null;
 }
 
@@ -95,9 +95,9 @@ export function formatJournalDateTabLabel(j: Journal): string {
   }
   if (kind === 'jc') {
     if (start && end && start !== end) {
-      return `JC ${fmtDateJJMM(start)}→${fmtDateJJMMAA(end)}`;
+      return `C ${fmtDateJJMM(start)}→${fmtDateJJMMAA(end)}`;
     }
-    return `JC ${fmtDateJJMMAA(start)}`;
+    return `C ${fmtDateJJMMAA(start)}`;
   }
   return fmtDateJJMMAA(j.date);
 }

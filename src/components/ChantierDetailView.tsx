@@ -392,7 +392,7 @@ export function ChantierDetailView({
                   className="min-h-[38px] px-3 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <CalendarOff className="w-3.5 h-3.5" />
-                  Encoder JC (congés)
+                  Encoder C (congés)
                 </button>
               )}
               {onOpenResumeModal && (
@@ -546,7 +546,7 @@ export function ChantierDetailView({
         {(chantier.standbyPeriods?.length || 0) > 0 && (
           <div className="pt-3 border-t border-slate-100">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-              Statages &amp; congés (JC) enregistrés (
+              Statages &amp; congés (C) enregistrés (
               {chantier.standbyPeriods!.length})
             </div>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-700 tabular-nums">
