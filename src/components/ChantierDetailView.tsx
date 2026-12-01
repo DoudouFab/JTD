@@ -77,6 +77,7 @@ interface ChantierDetailViewProps {
   onPrintWeek: (weekJournals: Journal[]) => void;
   onExportWeekPdf: (weekJournals: Journal[]) => void;
   onUpdateDateDebut?: (dateDebut: string) => Promise<void>;
+  onUpdateClosedAt?: (closedAt: string) => Promise<void>;
   onCreateJournalForDate?: (iso: string, isWeekend: boolean) => void;
   onOpenTutorial?: () => void;
   onNotify?: (msg: string, tone?: 'default' | 'success' | 'error') => void;
@@ -111,6 +112,7 @@ export function ChantierDetailView({
   onPrintWeek,
   onExportWeekPdf,
   onUpdateDateDebut,
+  onUpdateClosedAt,
   onCreateJournalForDate,
   onOpenTutorial,
   onNotify,
@@ -162,14 +164,11 @@ export function ChantierDetailView({
       sorted.filter((j) => {
         if (j.status !== 'completed') return false;
         if (currentRole === 'controleur') {
-          return (
-            !j.signatureControleur &&
-            (isOwner || j.authorId === currentUserId)
-          );
+          return !j.signatureControleur;
         }
         return !j.signatureLecteur;
       }),
-    [currentRole, currentUserId, isOwner, sorted]
+    [currentRole, sorted]
   );
 
   const alreadySignedByRole = useMemo(
@@ -700,6 +699,7 @@ export function ChantierDetailView({
           onOpenJournal={onOpenJournal}
           onCreateJournalForDate={onCreateJournalForDate}
           onUpdateDateDebut={onUpdateDateDebut}
+          onUpdateClosedAt={onUpdateClosedAt}
           onNotify={onNotify}
         />
       )}
@@ -823,9 +823,11 @@ export function ChantierDetailView({
                                   ? 'text-purple-800'
                                   : kind === 'jc'
                                     ? 'text-sky-800'
-                                    : kind === 'standby'
-                                      ? 'text-amber-800'
-                                      : 'text-[#0a5b9c]'
+                                    : kind === 'intemperie'
+                                      ? 'text-cyan-800'
+                                      : kind === 'standby'
+                                        ? 'text-amber-800'
+                                        : 'text-[#0a5b9c]'
                               }`}
                             >
                               {tabLabel}
@@ -942,15 +944,17 @@ export function ChantierDetailView({
                           ? 'border-purple-300 bg-purple-50 hover:bg-purple-100 text-purple-900'
                           : kind === 'jc'
                             ? 'border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900'
-                            : kind === 'standby'
-                              ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
-                              : isSignedBoth
-                                ? 'border-emerald-400 bg-emerald-200/80 hover:bg-emerald-200 text-emerald-950'
-                                : j.signatureControleur
-                                  ? 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900'
-                                  : isCompleted
-                                    ? 'border-[#0a5b9c]/35 bg-[#0a5b9c]/[0.06] hover:bg-[#0a5b9c]/10 text-[#0a5b9c]'
-                                    : 'border-amber-300 bg-amber-50/70 hover:bg-amber-100 text-amber-900'
+                            : kind === 'intemperie'
+                              ? 'border-cyan-300 bg-cyan-50 hover:bg-cyan-100 text-cyan-900'
+                              : kind === 'standby'
+                                ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
+                                : isSignedBoth
+                                  ? 'border-emerald-400 bg-emerald-200/80 hover:bg-emerald-200 text-emerald-950'
+                                  : j.signatureControleur
+                                    ? 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900'
+                                    : isCompleted
+                                      ? 'border-[#0a5b9c]/35 bg-[#0a5b9c]/[0.06] hover:bg-[#0a5b9c]/10 text-[#0a5b9c]'
+                                      : 'border-amber-300 bg-amber-50/70 hover:bg-amber-100 text-amber-900'
                       }`}
                     >
                       <span>{formatJournalDateTabLabel(j)}</span>
@@ -1044,10 +1048,7 @@ export function ChantierDetailView({
             const completedUnsignedInWeek = fullWeekJournals.filter((j) => {
               if (j.status !== 'completed') return false;
               if (currentRole === 'controleur') {
-                return (
-                  !j.signatureControleur &&
-                  (isOwner || j.authorId === currentUserId)
-                );
+                return !j.signatureControleur;
               }
               return !j.signatureLecteur;
             });
@@ -1168,8 +1169,7 @@ export function ChantierDetailView({
                     const needsMySignature =
                       isPageCompleted &&
                       (currentRole === 'controleur'
-                        ? !isSignedCtrl &&
-                          (isOwner || j.authorId === currentUserId)
+                        ? !isSignedCtrl
                         : !isSignedReader);
 
                     return (
@@ -1186,9 +1186,11 @@ export function ChantierDetailView({
                                   ? 'text-purple-800'
                                   : periodKind === 'jc'
                                     ? 'text-sky-800'
-                                    : periodKind === 'standby'
-                                      ? 'text-amber-800'
-                                      : 'text-[#0a5b9c]'
+                                    : periodKind === 'intemperie'
+                                      ? 'text-cyan-800'
+                                      : periodKind === 'standby'
+                                        ? 'text-amber-800'
+                                        : 'text-[#0a5b9c]'
                               }`}
                             >
                               {tabLabel}

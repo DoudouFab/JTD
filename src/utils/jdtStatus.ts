@@ -1,6 +1,7 @@
 import type { Chantier, ChantierJdtStatus, Journal, StandbyPeriod } from '../types';
 import { getBelgianWalloonHoliday } from './belgianHolidays';
 import { fmtDateFR, fmtDateJJMM, fmtDateJJMMAA, todayISO } from './dates';
+import { uid } from './storage';
 
 export interface ChantierJdtSummary {
   effectiveStatus: ChantierJdtStatus;
@@ -84,20 +85,110 @@ export function formatPeriodRecapLine(
     : formatStandbyLine(startDate, endDate, note);
 }
 
+export function formatDelaisDayLine(
+  type: 'ferie' | 'conge' | 'intemperie',
+  holidayName?: string
+): string {
+  if (type === 'conge') return 'Congé Entreprise (C)';
+  if (type === 'intemperie') return 'Intempérie';
+  return holidayName ? `Jour férié (${holidayName})` : 'Jour férié';
+}
+
+export function isSpecialDayMarkerLine(line: string): boolean {
+  const t = (line || '').trim();
+  if (!t) return false;
+  return (
+    /^Chantier stat[ée]\b/i.test(t) ||
+    /^Cong[ée] Entreprise\b/i.test(t) ||
+    /^Cong[ée]\s*\(C\)/i.test(t) ||
+    /^Cong[ée]$/i.test(t) ||
+    /^Jour f[ée]ri[ée]\b/i.test(t) ||
+    /^Intemp[ée]rie\b/i.test(t) ||
+    /^Pas d['’]activit[ée]$/i.test(t)
+  );
+}
+
+function getLineSpecialCategory(
+  line: string
+): 'standby' | 'jc' | 'jf' | 'intemperie' | null {
+  const t = (line || '').trim();
+  if (/^Chantier stat[ée]\b/i.test(t)) return 'standby';
+  if (/^Cong[ée](?:\s+Entreprise|\s*\(C\)|$)/i.test(t)) return 'jc';
+  if (/^Jour f[ée]ri[ée]\b/i.test(t)) return 'jf';
+  if (/^Intemp[ée]rie\b/i.test(t)) return 'intemperie';
+  return null;
+}
+
+export function prependActivityLineNonDestructive(
+  existingTravaux: string[] | undefined,
+  typeLine: string
+): { travaux: string[]; changed: boolean } {
+  const clean = (existingTravaux || []).map((l) => l.trim()).filter(Boolean);
+  if (!clean.length) {
+    return { travaux: [typeLine], changed: true };
+  }
+  const firstCat = getLineSpecialCategory(clean[0]);
+  const targetCat = getLineSpecialCategory(typeLine);
+  if (
+    clean[0].toLowerCase() === typeLine.toLowerCase() ||
+    (firstCat && targetCat && firstCat === targetCat)
+  ) {
+    return { travaux: clean, changed: false };
+  }
+  // Never erase existing activities: prepend typeLine at line 0 and shift existing lines downward
+  return { travaux: [typeLine, ...clean], changed: true };
+}
+
+export function stripSpecialDayLinesFromTravaux(
+  travaux: string[] | undefined
+): string[] {
+  return (travaux || [])
+    .map((l) => l.trim())
+    .filter((l) => Boolean(l) && !isSpecialDayMarkerLine(l));
+}
+
+export function splitOrRemoveStandbyPeriodsForDate(
+  periods: StandbyPeriod[] | undefined,
+  iso: string
+): StandbyPeriod[] {
+  if (!periods?.length || !iso) return periods || [];
+  const next: StandbyPeriod[] = [];
+  for (const p of periods) {
+    if (!p.startDate || !p.endDate || iso < p.startDate || iso > p.endDate) {
+      next.push(p);
+      continue;
+    }
+    if (p.startDate === iso && p.endDate === iso) {
+      continue;
+    }
+    if (p.startDate === iso) {
+      next.push({ ...p, startDate: addDaysISO(iso, 1) });
+    } else if (p.endDate === iso) {
+      next.push({ ...p, endDate: addDaysISO(iso, -1) });
+    } else {
+      next.push({ ...p, endDate: addDaysISO(iso, -1) });
+      next.push({ ...p, id: uid(), startDate: addDaysISO(iso, 1) });
+    }
+  }
+  return next;
+}
+
 export function detectJournalPeriodKind(
   j: Journal
-): 'standby' | 'jc' | 'jf' | null {
+): 'standby' | 'jc' | 'jf' | 'intemperie' | null {
   if (
     j.specialType === 'standby' ||
     j.specialType === 'jc' ||
-    j.specialType === 'jf'
+    j.specialType === 'jf' ||
+    j.specialType === 'intemperie'
   ) {
     return j.specialType;
   }
   const firstLine = (j.travaux?.[0] || '').trim();
-  if (/^Chantier staté du /i.test(firstLine)) return 'standby';
-  if (/^Congé Entreprise \((?:C|JC)\)/i.test(firstLine)) return 'jc';
-  if (/^Jour f[ée]ri[ée]/i.test(firstLine)) return 'jf';
+  if (/^Chantier stat[ée]\b/i.test(firstLine)) return 'standby';
+  if (/^Cong[ée](?:\s+Entreprise|\s*\(C\)|$)/i.test(firstLine)) return 'jc';
+  if (/^Jour f[ée]ri[ée]\b/i.test(firstLine)) return 'jf';
+  if (/^Intemp[ée]rie\b/i.test(firstLine)) return 'intemperie';
   return null;
 }
 
@@ -158,6 +249,9 @@ export function formatJournalDateTabLabel(j: Journal): string {
   if (kind === 'jf') {
     return `JF ${fmtDateJJMMAA(j.date)}`;
   }
+  if (kind === 'intemperie') {
+    return `Intemp. ${fmtDateJJMMAA(j.date)}`;
+  }
   return fmtDateJJMMAA(j.date);
 }
 
@@ -207,13 +301,18 @@ export function computeChantierJdtSummary(
   ).length;
   const inProgressCount = sortedAsc.length - completedCount;
 
+  const explicitClosedAt = (chantier.closedAt || '').trim();
+  const hasClosedAt = /^\d{4}-\d{2}-\d{2}$/.test(explicitClosedAt);
+  const upperBound =
+    hasClosedAt && explicitClosedAt < today ? explicitClosedAt : today;
+
   let missingWorkdaysCount = 0;
   const startAnchor = getEffectiveChantierStartDate(chantier, sortedAsc);
-  if (effectiveStatus === 'active' && startAnchor && startAnchor <= today) {
+  if (effectiveStatus === 'active' && startAnchor && startAnchor <= upperBound) {
     const existingDates = new Set(sortedAsc.map((j) => j.date).filter(Boolean));
     let cursor = startAnchor;
     let safety = 0;
-    while (cursor <= today && safety < 366) {
+    while (cursor <= upperBound && safety < 366) {
       safety += 1;
       if (
         !isWeekendISO(cursor) &&
@@ -230,7 +329,7 @@ export function computeChantierJdtSummary(
   const hasOpenJdt =
     sortedAsc.length > 0 ||
     effectiveStatus === 'standby' ||
-    Boolean((chantier.dateDebut || '').trim() && chantier.dateDebut! <= today);
+    Boolean((chantier.dateDebut || '').trim() && chantier.dateDebut! <= upperBound);
 
   const remainingToValidateCount =
     effectiveStatus === 'active' && hasOpenJdt

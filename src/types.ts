@@ -84,7 +84,7 @@ export interface Journal {
   authorId?: string;
   authorName?: string;
   status?: JournalStatus;
-  specialType?: 'standby' | 'jc' | 'jf' | '';
+  specialType?: 'standby' | 'jc' | 'jf' | 'intemperie' | '';
   periodStart?: string;
   periodEnd?: string;
   journalNum: number;

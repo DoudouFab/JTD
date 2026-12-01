@@ -981,8 +981,11 @@ function sanitizeJournalPayload(
 
   const status: JournalStatus =
     j.status === 'completed' ? 'completed' : 'in_progress';
-  const specialType: 'standby' | 'jc' | 'jf' | '' =
-    j.specialType === 'standby' || j.specialType === 'jc' || j.specialType === 'jf'
+  const specialType: 'standby' | 'jc' | 'jf' | 'intemperie' | '' =
+    j.specialType === 'standby' ||
+    j.specialType === 'jc' ||
+    j.specialType === 'jf' ||
+    j.specialType === 'intemperie'
       ? j.specialType
       : '';
 
@@ -1900,7 +1903,8 @@ function serverJournalNeedsSchemaCleanup(
     raw.specialType !== '' &&
     raw.specialType !== 'standby' &&
     raw.specialType !== 'jc' &&
-    raw.specialType !== 'jf'
+    raw.specialType !== 'jf' &&
+    raw.specialType !== 'intemperie'
   ) {
     return true;
   }
@@ -1955,13 +1959,27 @@ function serverJournalNeedsSchemaCleanup(
   return false;
 }
 
-async function resolveLiveChantierReaders(
+interface ParentChantierResolution {
+  chantier: Chantier;
+  serverExists: boolean | null;
+  serverReadErr: string | null;
+  autoHealedParent: boolean;
+}
+
+async function resolveLiveParentChantier(
   chantier: Chantier,
-  cId: string
-): Promise<Chantier> {
-  let liveChantier = { ...chantier, id: cId };
+  cId: string,
+  user?: User | null,
+  allowAutoCreateParent = false
+): Promise<ParentChantierResolution> {
+  let liveChantier: Chantier = { ...chantier, id: cId };
+  let serverExists: boolean | null = null;
+  let serverReadErr: string | null = null;
+  let autoHealedParent = false;
+
   try {
     const chSnap = await getDocFromServer(doc(db, 'chantiers', cId));
+    serverExists = chSnap.exists();
     if (chSnap.exists()) {
       const chData = chSnap.data();
       liveChantier = {
@@ -1980,11 +1998,59 @@ async function resolveLiveChantierReaders(
           ? clampEmailList(chData.delegateEmails, 3)
           : liveChantier.delegateEmails,
       };
+    } else if (
+      allowAutoCreateParent &&
+      user &&
+      (!chantier.ownerId || chantier.ownerId === user.uid)
+    ) {
+      try {
+        const savedParent = await saveChantierCloud(
+          { ...chantier, id: cId, ownerId: user.uid },
+          user
+        );
+        liveChantier = savedParent;
+        serverExists = true;
+        autoHealedParent = true;
+      } catch (healErr) {
+        serverReadErr =
+          (healErr as { code?: string; message?: string })?.code ||
+          (healErr instanceof Error ? healErr.message : String(healErr));
+      }
     }
-  } catch {
-    // Fallback to provided chantier readers if offline/transient
+  } catch (err) {
+    serverReadErr =
+      (err as { code?: string; message?: string })?.code ||
+      (err instanceof Error ? err.message : String(err));
+    if (isOfflineError(err)) {
+      const cachedSnap = await getDoc(doc(db, 'chantiers', cId)).catch(() => null);
+      if (cachedSnap && cachedSnap.exists()) {
+        const chData = cachedSnap.data();
+        liveChantier = {
+          ...liveChantier,
+          ownerId:
+            typeof chData.ownerId === 'string' && chData.ownerId
+              ? chData.ownerId
+              : liveChantier.ownerId,
+          readerIds: Array.isArray(chData.readerIds)
+            ? chData.readerIds.map(String)
+            : liveChantier.readerIds,
+          readerEmails: Array.isArray(chData.readerEmails)
+            ? clampEmailList(chData.readerEmails, 3)
+            : liveChantier.readerEmails,
+          delegateEmails: Array.isArray(chData.delegateEmails)
+            ? clampEmailList(chData.delegateEmails, 3)
+            : liveChantier.delegateEmails,
+        };
+      }
+    }
   }
-  return liveChantier;
+
+  return {
+    chantier: liveChantier,
+    serverExists,
+    serverReadErr,
+    autoHealedParent,
+  };
 }
 
 export async function saveJournalCloud(
@@ -1995,14 +2061,56 @@ export async function saveJournalCloud(
   const cId = sanitizeDocId(chantier.id);
   const jId = sanitizeDocId(journal.id);
   const ref = doc(db, 'chantiers', cId, 'journaux', jId);
+  let diagInfo: Record<string, unknown> = {
+    cId,
+    jId,
+    uid: user.uid,
+    email: user.email || '',
+    date: journal.date || '',
+    journalNum: journal.journalNum || 0,
+    specialType: journal.specialType || '',
+  };
 
   try {
-    const snap = await getDocPreferServer(ref);
+    let snap: Awaited<ReturnType<typeof getDocPreferServer>>;
+    let parentResolution: ParentChantierResolution | null = null;
+    try {
+      snap = await getDocPreferServer(ref);
+    } catch (readErr) {
+      const code = (readErr as { code?: string })?.code || '';
+      if (code === 'permission-denied') {
+        parentResolution = await resolveLiveParentChantier(
+          chantier,
+          cId,
+          user,
+          true
+        );
+        diagInfo = {
+          ...diagInfo,
+          stage: 'get_journal',
+          parentServerExists: parentResolution.serverExists,
+          parentServerReadErr: parentResolution.serverReadErr,
+          autoHealedParent: parentResolution.autoHealedParent,
+          chantierOwnerId: parentResolution.chantier.ownerId || '',
+        };
+        if (parentResolution.autoHealedParent) {
+          snap = await getDocPreferServer(ref);
+        } else {
+          throw readErr;
+        }
+      } else {
+        throw readErr;
+      }
+    }
+
     const authorName =
       user.displayName || user.email?.split('@')[0] || 'Utilisateur';
 
     if (!snap.exists()) {
-      const liveChantier = await resolveLiveChantierReaders(chantier, cId);
+      const resolved =
+        parentResolution ??
+        (await resolveLiveParentChantier(chantier, cId, user, true));
+      const liveChantier = resolved.chantier;
       const payload = sanitizeJournalPayload(
         { ...journal, id: jId, chantierId: cId },
         liveChantier,
@@ -2010,6 +2118,15 @@ export async function saveJournalCloud(
         authorName,
         true
       );
+      diagInfo = {
+        ...diagInfo,
+        mode: 'create',
+        chantierOwnerId: payload.chantierOwnerId,
+        readerIdsCount: payload.chantierReaderIds.length,
+        parentServerExists: resolved.serverExists,
+        parentServerReadErr: resolved.serverReadErr,
+        autoHealedParent: resolved.autoHealedParent,
+      };
       await setDoc(ref, payload);
       await updateDoc(doc(db, 'chantiers', cId), {
         journalIds: arrayUnion(jId),
@@ -2038,13 +2155,35 @@ export async function saveJournalCloud(
         (serverData.signatureLecteur as Record<string, unknown>).verificationId
       ).length >= 4;
 
+    const cancellingSpecial =
+      journal.status === 'in_progress' &&
+      !journal.specialType &&
+      (serverData?.specialType === 'jf' ||
+        serverData?.specialType === 'jc' ||
+        serverData?.specialType === 'intemperie' ||
+        serverData?.specialType === 'standby' ||
+        /^(Jour f[ée]ri[ée]|Cong[ée] Entreprise|Intemp[ée]rie|Chantier stat[ée])/i.test(
+          String((serverData?.travaux as string[] | undefined)?.[0] || '')
+        ));
+
+    diagInfo = {
+      ...diagInfo,
+      mode: 'update',
+      isOwner,
+      hasPendingWrites: snap.metadata.hasPendingWrites,
+      serverStatus: serverData?.status,
+      serverSpecialType: serverData?.specialType,
+      cancellingSpecial,
+      hasCreatedAtTs: isFirestoreTimestamp(serverData?.createdAt),
+    };
+
     if (hasCtrlSig || hasReaderSig) {
       throw new Error(
         'Cette page a déjà été signée par un membre et ne peut plus être modifiée.'
       );
     }
 
-    if (!isOwner && serverData?.status === 'completed') {
+    if (!isOwner && serverData?.status === 'completed' && !cancellingSpecial) {
       throw new Error(
         'Ce journal a déjà été validé et ne peut plus être modifié par un rédacteur remplaçant.'
       );
@@ -2053,15 +2192,24 @@ export async function saveJournalCloud(
     const writeFullSanitizedJournal = async (
       rawServer: Record<string, unknown>
     ): Promise<void> => {
-      const liveChantier = await resolveLiveChantierReaders(chantier, cId);
+      const resolvedParent = await resolveLiveParentChantier(
+        chantier,
+        cId,
+        user,
+        false
+      );
+      const liveChantier = resolvedParent.chantier;
       const validCreatedAt = isFirestoreTimestamp(rawServer.createdAt)
         ? rawServer.createdAt
         : undefined;
-      const validAuthorId = isValidFirestoreIdValue(rawServer.authorId)
-        ? rawServer.authorId
-        : user.uid;
+      const validAuthorId =
+        isOwner && isValidFirestoreIdValue(rawServer.authorId)
+          ? rawServer.authorId
+          : user.uid;
       const resolvedAuthorName =
-        typeof rawServer.authorName === 'string' && rawServer.authorName.trim()
+        isOwner &&
+        typeof rawServer.authorName === 'string' &&
+        rawServer.authorName.trim()
           ? rawServer.authorName.slice(0, 120)
           : authorName;
 
@@ -2093,10 +2241,11 @@ export async function saveJournalCloud(
 
     const status: JournalStatus =
       journal.status === 'completed' ? 'completed' : 'in_progress';
-    const specialType: 'standby' | 'jc' | 'jf' | '' =
+    const specialType: 'standby' | 'jc' | 'jf' | 'intemperie' | '' =
       journal.specialType === 'standby' ||
       journal.specialType === 'jc' ||
-      journal.specialType === 'jf'
+      journal.specialType === 'jf' ||
+      journal.specialType === 'intemperie'
         ? journal.specialType
         : '';
 
@@ -2128,10 +2277,12 @@ export async function saveJournalCloud(
       visites: clampStrList(journal.visites, 200, 400),
       sigEntrepreneur: clampStr(journal.sigEntrepreneur, 150),
       preposeSurveillance: clampStr(journal.preposeSurveillance || '', 150),
+      signatureControleur: null,
+      signatureLecteur: null,
       updatedAt: serverTimestamp(),
     };
 
-    if (!snap.metadata.hasPendingWrites && !isFirestoreTimestamp(serverData?.createdAt)) {
+    if (!isFirestoreTimestamp(serverData?.createdAt)) {
       updatePayload.createdAt = serverTimestamp();
     }
 
@@ -2144,10 +2295,16 @@ export async function saveJournalCloud(
       await updateDoc(ref, updatePayload);
     } catch (updateErr) {
       const code = (updateErr as { code?: string })?.code || '';
-      if (code === 'permission-denied' && isOwner) {
+      if (code === 'permission-denied') {
         const liveSnap = await getDocFromServer(ref).catch(() => null);
         if (liveSnap && !liveSnap.exists()) {
-          const liveChantier = await resolveLiveChantierReaders(chantier, cId);
+          const resolvedParent = await resolveLiveParentChantier(
+            chantier,
+            cId,
+            user,
+            true
+          );
+          const liveChantier = resolvedParent.chantier;
           const payload = sanitizeJournalPayload(
             { ...journal, id: jId, chantierId: cId },
             liveChantier,
@@ -2169,7 +2326,12 @@ export async function saveJournalCloud(
           typeof freshCtrlVerif === 'string' && freshCtrlVerif.length >= 4;
         const hasRealReader =
           typeof freshReaderVerif === 'string' && freshReaderVerif.length >= 4;
-        if (!hasRealCtrl && !hasRealReader && freshData) {
+        if (
+          !hasRealCtrl &&
+          !hasRealReader &&
+          freshData &&
+          (isOwner || status !== 'completed' || cancellingSpecial)
+        ) {
           await writeFullSanitizedJournal(freshData);
           return;
         }
@@ -2184,11 +2346,127 @@ export async function saveJournalCloud(
     ) {
       throw error;
     }
+    console.error('saveJournalCloud diag:', JSON.stringify(diagInfo));
+    const baseMsg = error instanceof Error ? error.message : String(error);
+    const enriched = new Error(`${baseMsg} | diag=${JSON.stringify(diagInfo)}`);
     handleFirestoreError(
-      error,
+      enriched,
       OperationType.WRITE,
       `chantiers/${cId}/journaux/${jId}`
     );
+  }
+}
+
+export async function saveJournalsBatchCloud(
+  entries: Array<{ journal: Journal; mode: 'create' | 'update' }>,
+  chantier: Chantier,
+  user: User
+): Promise<void> {
+  if (!entries.length) return;
+  const cId = sanitizeDocId(chantier.id);
+  const resolvedParent = await resolveLiveParentChantier(
+    chantier,
+    cId,
+    user,
+    true
+  );
+  const liveChantier = resolvedParent.chantier;
+  const isOwner = liveChantier.ownerId === user.uid;
+  const authorName =
+    user.displayName || user.email?.split('@')[0] || 'Utilisateur';
+
+  const batchItems: Array<{ jId: string; payload: Record<string, unknown> }> = [];
+  const createdIds: string[] = [];
+  const sequentialUpdates: Journal[] = [];
+
+  for (const entry of entries) {
+    const jId = sanitizeDocId(entry.journal.id);
+    if (entry.mode === 'create') {
+      const payload = sanitizeJournalPayload(
+        { ...entry.journal, id: jId, chantierId: cId },
+        liveChantier,
+        user.uid,
+        authorName,
+        true
+      );
+      batchItems.push({ jId, payload });
+      createdIds.push(jId);
+      continue;
+    }
+
+    const rawCreatedAt = (entry.journal as Journal & { createdAt?: unknown }).createdAt;
+    const rawAuthorId = entry.journal.authorId;
+    const rawAuthorName = entry.journal.authorName;
+    const canFastBatchUpdate =
+      isFirestoreTimestamp(rawCreatedAt) &&
+      !entry.journal.signatureControleur &&
+      !entry.journal.signatureLecteur &&
+      (isOwner ||
+        (entry.journal.status !== 'completed' &&
+          (!isValidFirestoreIdValue(rawAuthorId) || rawAuthorId === user.uid)));
+
+    if (canFastBatchUpdate) {
+      const validAuthorId = isValidFirestoreIdValue(rawAuthorId)
+        ? rawAuthorId
+        : user.uid;
+      const resolvedAuthorName =
+        typeof rawAuthorName === 'string' && rawAuthorName.trim()
+          ? rawAuthorName.slice(0, 120)
+          : authorName;
+      const payload = sanitizeJournalPayload(
+        {
+          ...entry.journal,
+          id: jId,
+          chantierId: cId,
+          signatureControleur: null,
+          signatureLecteur: null,
+        },
+        liveChantier,
+        validAuthorId,
+        resolvedAuthorName,
+        false,
+        rawCreatedAt
+      );
+      batchItems.push({ jId, payload });
+    } else {
+      sequentialUpdates.push(entry.journal);
+    }
+  }
+
+  for (let i = 0; i < batchItems.length; i += 15) {
+    const chunk = batchItems.slice(i, i + 15);
+    const batch = writeBatch(db);
+    for (const item of chunk) {
+      batch.set(doc(db, 'chantiers', cId, 'journaux', item.jId), item.payload);
+    }
+    try {
+      await batch.commit();
+    } catch (err) {
+      // Fallback per-item via saveJournalCloud if batch hits any edge case on one document
+      for (const item of chunk) {
+        const matched = entries.find(
+          (e) => sanitizeDocId(e.journal.id) === item.jId
+        );
+        if (matched) {
+          await saveJournalCloud(matched.journal, liveChantier, user);
+        }
+      }
+      if (!chunk.length) throw err;
+    }
+  }
+
+  for (const j of sequentialUpdates) {
+    await saveJournalCloud(j, liveChantier, user);
+  }
+
+  if (createdIds.length > 0) {
+    for (let i = 0; i < createdIds.length; i += 200) {
+      const chunkIds = createdIds.slice(i, i + 200);
+      await updateDoc(doc(db, 'chantiers', cId), {
+        journalIds: arrayUnion(...chunkIds),
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    }
   }
 }
 
@@ -2254,7 +2532,13 @@ export async function signJournalPageCloud(
     if (!serverSnap.exists()) {
       diagInfo = { ...diagInfo, serverExists: false };
       if (role === 'controleur' && chantier && journal && user) {
-        const liveChantier = await resolveLiveChantierReaders(chantier, cId);
+        const resolvedParent = await resolveLiveParentChantier(
+          chantier,
+          cId,
+          user,
+          true
+        );
+        const liveChantier = resolvedParent.chantier;
         const authorName =
           user.displayName || user.email?.split('@')[0] || signature.signerName || 'Utilisateur';
         const createPayload = sanitizeJournalPayload(
@@ -2321,11 +2605,6 @@ export async function signJournalPageCloud(
             'Cette page doit être marquée comme terminée avant de pouvoir être signée.'
           );
         }
-        if (serverData.authorId !== user?.uid) {
-          throw new Error(
-            'En tant que rédacteur remplaçant, vous pouvez uniquement signer les pages que vous avez rédigées.'
-          );
-        }
         diagInfo = { ...diagInfo, writeMode: 'updateDoc_delegate' };
         await updateDoc(ref, {
           signatureControleur: signature,
@@ -2352,7 +2631,13 @@ export async function signJournalPageCloud(
       // When reader hasn't signed yet, always write a complete sanitized document via setDoc
       // so any legacy/missing/extra fields are healed atomically together with signatureControleur.
       if (!hasValidReaderSig && chantier && journal && user) {
-        const liveChantier = await resolveLiveChantierReaders(chantier, cId);
+        const resolvedParent = await resolveLiveParentChantier(
+          chantier,
+          cId,
+          user,
+          false
+        );
+        const liveChantier = resolvedParent.chantier;
         const validCreatedAt = isFirestoreTimestamp(serverData.createdAt)
           ? serverData.createdAt
           : undefined;

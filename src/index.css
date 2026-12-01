@@ -49,6 +49,16 @@
   );
 }
 
+.hatch-intemperie {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(6, 182, 212, 0.24),
+    rgba(6, 182, 212, 0.24) 4px,
+    transparent 4px,
+    transparent 8px
+  );
+}
+
 /* Official A4 Sheet Print & PDF Replica Styling (INASEP Canvas) */
 .a4-sheet {
   width: 210mm;

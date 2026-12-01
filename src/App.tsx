@@ -32,7 +32,7 @@ import {
   type DraftStandbyOrJcPeriod,
 } from './components/StandbyResumeModal';
 import { Toast, type ToastState } from './components/Toast';
-import { auth, isAdminEmail } from './firebase';
+import { auth, isAdminEmail, testFirestoreConnection } from './firebase';
 import {
   APP_SIGNATURE,
   STANDARD_TRAVAUX_PRESETS,
@@ -65,6 +65,7 @@ import {
   removeCachedJournals,
   saveChantierCloud,
   saveJournalCloud,
+  saveJournalsBatchCloud,
   setCachedChantiersBundle,
   setCachedJournals,
   signJournalPageCloud,
@@ -77,14 +78,22 @@ import {
 import {
   addDaysISO,
   computeChantierJdtSummary,
+  detectJournalPeriodKind,
+  formatDelaisDayLine,
   formatPeriodRecapLine,
   getEffectiveChantierStartDate,
   isDateInStandbyPeriods,
+  isJournalFilled,
+  isSpecialDayMarkerLine,
   isWeekendISO,
+  prependActivityLineNonDestructive,
+  splitOrRemoveStandbyPeriodsForDate,
+  stripSpecialDayLinesFromTravaux,
 } from './utils/jdtStatus';
 import {
   isProjectControlerJson,
   parseProjectControlerData,
+  type ProjectControlerDelaisSync,
 } from './utils/projectControlerImport';
 import { exportShareableHTML } from './utils/shareHtml';
 import {
@@ -205,6 +214,8 @@ export default function App() {
   const [editingChantier, setEditingChantier] = useState<Chantier | null>(null);
   const [prefillChantier, setPrefillChantier] =
     useState<Partial<Chantier> | null>(null);
+  const [prefillDelaisSync, setPrefillDelaisSync] =
+    useState<ProjectControlerDelaisSync | null>(null);
   const [shareAccessModalOpen, setShareAccessModalOpen] = useState(false);
   const [consultTutorialOpen, setConsultTutorialOpen] = useState(false);
   const [standbyModalState, setStandbyModalState] = useState<{
@@ -411,6 +422,11 @@ export default function App() {
         err instanceof Error ? err.message : "Erreur lors de la vérification d'accès."
       );
     }
+  }, []);
+
+  // Verify Firestore connection reachability at startup
+  useEffect(() => {
+    void testFirestoreConnection();
   }, []);
 
   // Auth listener (no onSnapshot anywhere)
@@ -760,18 +776,25 @@ export default function App() {
       }
 
       const today = todayISO();
+      const explicitClosedAt = (chantier.closedAt || '').trim();
+      const hasValidClosedAt = /^\d{4}-\d{2}-\d{2}$/.test(explicitClosedAt);
+      const effectiveUpper =
+        hasValidClosedAt && explicitClosedAt < today ? explicitClosedAt : today;
+
       const rawStartAnchor = getEffectiveChantierStartDate(
         chantier,
         existingList
       );
-      if (!rawStartAnchor || rawStartAnchor > today) return existingList;
+      if (!rawStartAnchor || rawStartAnchor > effectiveUpper) {
+        return existingList;
+      }
 
       // Guard against backfilling more than 366 calendar days at once
-      const floorIso = addDaysISO(today, -365);
+      const floorIso = addDaysISO(effectiveUpper, -365);
       const startAnchor =
         rawStartAnchor < floorIso ? floorIso : rawStartAnchor;
 
-      const checkKey = `${chantier.id}|${startAnchor}|${today}|${chantier.jdtStatus || 'active'}|${(chantier.standbyPeriods || []).length}`;
+      const checkKey = `${chantier.id}|${startAnchor}|${effectiveUpper}|${chantier.jdtStatus || 'active'}|${(chantier.standbyPeriods || []).length}`;
       if (
         autoGenCheckedRef.current.has(checkKey) ||
         autoGenBusyRef.current
@@ -809,7 +832,7 @@ export default function App() {
         const datesToCreate: string[] = [];
         let cursor = startAnchor;
         let safety = 0;
-        while (cursor <= today && safety < 370) {
+        while (cursor <= effectiveUpper && safety < 370) {
           safety += 1;
           if (
             !isWeekendISO(cursor) &&
@@ -877,9 +900,14 @@ export default function App() {
             signatureControleur: null,
             signatureLecteur: null,
           };
-          await saveJournalCloud(draft, chantier, targetUser);
           created.push(draft);
         }
+
+        await saveJournalsBatchCloud(
+          created.map((j) => ({ journal: j, mode: 'create' as const })),
+          chantier,
+          targetUser
+        );
 
         const merged = [...sortedAsc, ...created].sort(
           (a, b) =>
@@ -893,11 +921,14 @@ export default function App() {
           [chantier.id]: merged,
         }));
         notify(
-          `${created.length} page${created.length > 1 ? 's' : ''} quotidienne${created.length > 1 ? 's' : ''} préparée${created.length > 1 ? 's' : ''} jusqu'à aujourd'hui.`,
+          effectiveUpper < today
+            ? `${created.length} page${created.length > 1 ? 's' : ''} préparée${created.length > 1 ? 's' : ''} jusqu'au ${fmtDateFR(effectiveUpper)}.`
+            : `${created.length} page${created.length > 1 ? 's' : ''} quotidienne${created.length > 1 ? 's' : ''} préparée${created.length > 1 ? 's' : ''} jusqu'à aujourd'hui.`,
           'success'
         );
         return merged;
-      } catch {
+      } catch (err) {
+        console.error('ensureDailyJournalsUpToToday error:', err);
         // Allow retry if generation failed partway
         autoGenCheckedRef.current.delete(checkKey);
         return existingList;
@@ -1137,14 +1168,441 @@ export default function App() {
     }
   };
 
+  const syncProjectControlerDelaisToChantier = useCallback(
+    async (
+      baseChantier: Chantier,
+      delaisSync: ProjectControlerDelaisSync,
+      targetUser: User,
+      isExistingChantier: boolean
+    ): Promise<{ updatedChantier: Chantier; syncedCount: number }> => {
+      let existingList: Journal[] =
+        journalsByChantierId[baseChantier.id] ||
+        getCachedJournals(baseChantier.id) ||
+        [];
+      if (
+        isExistingChantier &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
+        try {
+          existingList = await fetchChantierJournauxOnce(
+            baseChantier,
+            targetUser.uid,
+            targetUser.email
+          );
+        } catch {
+          // keep cached list
+        }
+      }
+
+      const working = [...existingList].sort(
+        (a, b) =>
+          (a.date || '').localeCompare(b.date || '') ||
+          (a.journalNum || 0) - (b.journalNum || 0)
+      );
+      let maxNum = working.reduce(
+        (m, j) => Math.max(m, j.journalNum || 0),
+        0
+      );
+      const latestPrev =
+        working.length > 0 ? working[working.length - 1] : null;
+
+      const today = todayISO();
+      const rawLower = (baseChantier.dateDebut || delaisSync.os || '').trim();
+      const lowerBound = /^\d{4}-\d{2}-\d{2}$/.test(rawLower) ? rawLower : '';
+      const rawClosed = (baseChantier.closedAt || '').trim();
+      const closedBound = /^\d{4}-\d{2}-\d{2}$/.test(rawClosed)
+        ? rawClosed
+        : '';
+      const creationUpper =
+        closedBound && closedBound < today ? closedBound : today;
+
+      // 1. Merge Staté periods (arrets) into standbyPeriods
+      const nextPeriods = [...(baseChantier.standbyPeriods || [])];
+      let periodsChanged = false;
+      const arretsToSync: Array<{
+        startDate: string;
+        endDate: string;
+        resumeDate?: string;
+        note?: string;
+      }> = [];
+
+      for (const rawArret of delaisSync.arrets || []) {
+        if (!rawArret.startDate || !rawArret.endDate) continue;
+        if (closedBound && rawArret.startDate > closedBound) continue;
+        if (lowerBound && rawArret.endDate < lowerBound) continue;
+        const startDate =
+          lowerBound && rawArret.startDate < lowerBound
+            ? lowerBound
+            : rawArret.startDate;
+        const endDate =
+          closedBound && rawArret.endDate > closedBound
+            ? closedBound
+            : rawArret.endDate;
+        if (endDate < startDate) continue;
+
+        arretsToSync.push({
+          startDate,
+          endDate,
+          ...(rawArret.resumeDate ? { resumeDate: rawArret.resumeDate } : {}),
+          ...(rawArret.note ? { note: rawArret.note } : {}),
+        });
+
+        const overlapsExisting = nextPeriods.some(
+          (p) =>
+            p.kind !== 'jc' && p.startDate <= endDate && p.endDate >= startDate
+        );
+        if (!overlapsExisting) {
+          nextPeriods.push({
+            id: uid(),
+            kind: 'standby',
+            startDate,
+            endDate,
+            resumeDate: rawArret.resumeDate || '',
+            ...(rawArret.note ? { note: rawArret.note } : {}),
+          });
+          periodsChanged = true;
+        }
+      }
+
+      let effectiveChantier = baseChantier;
+      if (periodsChanged) {
+        effectiveChantier = await saveChantierCloud(
+          { ...baseChantier, standbyPeriods: nextPeriods },
+          targetUser
+        );
+      }
+
+      const resolvePrepose =
+        effectiveChantier.ownerId === targetUser.uid
+          ? effectiveChantier.preposeSurveillance ||
+            profile?.defaultPrepose ||
+            ''
+          : effectiveChantier.delegateName?.trim() ||
+            profile?.displayName ||
+            targetUser.displayName ||
+            targetUser.email?.split('@')[0] ||
+            '';
+
+      const buildSpecialDraft = (
+        iso: string,
+        specialType: 'standby' | 'jc' | 'jf' | 'intemperie',
+        travauxLines: string[],
+        periodStart = '',
+        periodEnd = ''
+      ): Journal => {
+        maxNum += 1;
+        return {
+          id: uid(),
+          chantierId: effectiveChantier.id,
+          chantierOwnerId: effectiveChantier.ownerId || targetUser.uid,
+          chantierReaderIds: effectiveChantier.readerIds || [],
+          chantierReaderEmails: effectiveChantier.readerEmails || [],
+          chantierDelegateEmails: effectiveChantier.delegateEmails || [],
+          preposeSurveillance: resolvePrepose,
+          authorId: targetUser.uid,
+          authorName:
+            profile?.displayName ||
+            targetUser.displayName ||
+            targetUser.email?.split('@')[0] ||
+            'Utilisateur',
+          status: 'completed',
+          specialType,
+          periodStart,
+          periodEnd,
+          journalNum: maxNum,
+          date: iso,
+          horaireDebut:
+            effectiveChantier.horaireDebut ||
+            profile?.defaultHoraireDebut ||
+            '07:30',
+          horaireFin:
+            effectiveChantier.horaireFin ||
+            profile?.defaultHoraireFin ||
+            '16:30',
+          tempMatin: '',
+          tempApresMidi: '',
+          etatAtmo: [],
+          ouvriers: [],
+          travaux: travauxLines,
+          materiel: [],
+          materiaux: [],
+          essais: [],
+          evenements: [],
+          decisions: [],
+          visites: [],
+          sigEntrepreneur: latestPrev?.sigEntrepreneur || '',
+          signatureControleur: null,
+          signatureLecteur: null,
+        };
+      };
+
+      const isPureAutoSpecialJournal = (j: Journal): boolean => {
+        const cleanTravaux = (j.travaux || []).map((l) => l.trim()).filter(Boolean);
+        const onlySpecialLines = cleanTravaux.every((l) =>
+          isSpecialDayMarkerLine(l)
+        );
+        return (
+          onlySpecialLines &&
+          !(j.ouvriers || []).some(
+            (o) =>
+              o.metier?.trim() ||
+              Number(o.nbre) > 1 ||
+              (o.firme?.trim() &&
+                o.firme.trim().toLowerCase() !==
+                  (effectiveChantier.entrepriseNom || '').trim().toLowerCase())
+          ) &&
+          !(j.materiel || []).some((x) => x.trim()) &&
+          !(j.materiaux || []).some((x) => x.trim()) &&
+          !(j.essais || []).some((x) => x.trim()) &&
+          !(j.evenements || []).some((x) => x.trim()) &&
+          !(j.decisions || []).some((x) => x.trim()) &&
+          !(j.visites || []).some((x) => x.trim()) &&
+          !(j.etatAtmo || []).length &&
+          !j.tempMatin?.trim() &&
+          !j.tempApresMidi?.trim()
+        );
+      };
+
+      const batchEntries: Array<{ journal: Journal; mode: 'create' | 'update' }> =
+        [];
+      const queuedIds = new Set<string>();
+      const queueEntry = (journal: Journal, mode: 'create' | 'update') => {
+        if (mode === 'create') {
+          working.push(journal);
+          batchEntries.push({ journal, mode: 'create' });
+          queuedIds.add(journal.id);
+          return;
+        }
+        const idx = working.findIndex((item) => item.id === journal.id);
+        if (idx >= 0) working[idx] = journal;
+        if (queuedIds.has(journal.id)) {
+          const existingIdx = batchEntries.findIndex(
+            (e) => e.journal.id === journal.id
+          );
+          if (existingIdx >= 0) {
+            batchEntries[existingIdx] = {
+              journal,
+              mode: batchEntries[existingIdx].mode,
+            };
+          }
+        } else {
+          batchEntries.push({ journal, mode: 'update' });
+          queuedIds.add(journal.id);
+        }
+      };
+
+      // 2. Create/update 1 recap page per Staté period
+      for (const arret of arretsToSync) {
+        const recapLine = formatPeriodRecapLine(
+          arret.startDate,
+          arret.endDate,
+          'standby',
+          arret.note
+        );
+        const coveringPeriodPage = working.find(
+          (j) =>
+            j.specialType === 'standby' &&
+            j.periodStart &&
+            j.periodEnd &&
+            j.periodStart <= arret.startDate &&
+            j.periodEnd >= arret.startDate
+        );
+        if (coveringPeriodPage) continue;
+
+        const dayMatches = working.filter((j) => j.date === arret.startDate);
+        if (
+          dayMatches.some(
+            (j) => Boolean(j.signatureControleur) || Boolean(j.signatureLecteur)
+          )
+        ) {
+          continue;
+        }
+        const existingUnsigned = dayMatches[0];
+        if (existingUnsigned) {
+          if (isPureAutoSpecialJournal(existingUnsigned)) {
+            queueEntry(
+              {
+                ...existingUnsigned,
+                status: 'completed',
+                specialType: 'standby',
+                periodStart: arret.startDate,
+                periodEnd: arret.endDate,
+                ouvriers: [],
+                travaux: [recapLine],
+              },
+              'update'
+            );
+          } else {
+            const prep = prependActivityLineNonDestructive(
+              existingUnsigned.travaux,
+              recapLine
+            );
+            queueEntry(
+              {
+                ...existingUnsigned,
+                specialType: existingUnsigned.specialType || 'standby',
+                periodStart: existingUnsigned.periodStart || arret.startDate,
+                periodEnd: existingUnsigned.periodEnd || arret.endDate,
+                travaux: prep.travaux,
+              },
+              'update'
+            );
+          }
+        } else if (arret.startDate <= creationUpper) {
+          queueEntry(
+            buildSpecialDraft(
+              arret.startDate,
+              'standby',
+              [recapLine],
+              arret.startDate,
+              arret.endDate
+            ),
+            'create'
+          );
+        }
+      }
+
+      // 3. Synchronize joursMarques (Congé, Intempérie, Férié) — non-destructive
+      const sortedMarks = Object.entries(delaisSync.joursMarques || {}).sort(
+        ([a], [b]) => a.localeCompare(b)
+      );
+      for (const [iso, dayType] of sortedMarks) {
+        if (lowerBound && iso < lowerBound) continue;
+        if (closedBound && iso > closedBound) continue;
+        if (isDateInStandbyPeriods(iso, effectiveChantier.standbyPeriods)) {
+          continue;
+        }
+
+        const holidayName =
+          dayType === 'ferie'
+            ? getBelgianWalloonHoliday(iso)?.name
+            : undefined;
+        const typeLine = formatDelaisDayLine(dayType, holidayName);
+        const targetSpecialType: 'jf' | 'jc' | 'intemperie' =
+          dayType === 'conge'
+            ? 'jc'
+            : dayType === 'ferie'
+              ? 'jf'
+              : 'intemperie';
+
+        const dayMatches = working.filter((j) => j.date === iso);
+        if (
+          dayMatches.some(
+            (j) => Boolean(j.signatureControleur) || Boolean(j.signatureLecteur)
+          )
+        ) {
+          // Never modify a signed page
+          continue;
+        }
+
+        const existingUnsigned = dayMatches[0];
+        if (existingUnsigned) {
+          const pureAuto = isPureAutoSpecialJournal(existingUnsigned);
+          if (pureAuto) {
+            const alreadyExact =
+              existingUnsigned.specialType === targetSpecialType &&
+              existingUnsigned.status === 'completed' &&
+              (existingUnsigned.travaux?.[0] || '').trim().toLowerCase() ===
+                typeLine.toLowerCase();
+            if (!alreadyExact) {
+              queueEntry(
+                {
+                  ...existingUnsigned,
+                  status: 'completed',
+                  specialType: targetSpecialType,
+                  ouvriers: [],
+                  travaux: [typeLine],
+                },
+                'update'
+              );
+            }
+          } else if (
+            !isJournalFilled(existingUnsigned, effectiveChantier.entrepriseNom)
+          ) {
+            queueEntry(
+              {
+                ...existingUnsigned,
+                status: 'completed',
+                specialType: targetSpecialType,
+                ouvriers: [],
+                travaux: [typeLine],
+              },
+              'update'
+            );
+          } else {
+            // Day already filled by user: NEVER overwrite; prepend typeLine at index 0 & shift down
+            const prep = prependActivityLineNonDestructive(
+              existingUnsigned.travaux,
+              typeLine
+            );
+            const nextSpecialType =
+              existingUnsigned.specialType || targetSpecialType;
+            if (prep.changed || nextSpecialType !== existingUnsigned.specialType) {
+              queueEntry(
+                {
+                  ...existingUnsigned,
+                  specialType: nextSpecialType,
+                  travaux: prep.travaux,
+                },
+                'update'
+              );
+            }
+          }
+        } else if (!isWeekendISO(iso) && iso <= creationUpper) {
+          queueEntry(
+            buildSpecialDraft(iso, targetSpecialType, [typeLine]),
+            'create'
+          );
+        }
+      }
+
+      if (batchEntries.length > 0) {
+        await saveJournalsBatchCloud(batchEntries, effectiveChantier, targetUser);
+        const finalSorted = [...working].sort(
+          (a, b) =>
+            (a.date || '').localeCompare(b.date || '') ||
+            a.journalNum - b.journalNum
+        );
+        setCachedJournals(effectiveChantier.id, finalSorted);
+        setJournalsByChantierId((prev) => ({
+          ...prev,
+          [effectiveChantier.id]: finalSorted,
+        }));
+        if (currentChantierId === effectiveChantier.id) {
+          setChantierJournals(finalSorted);
+        }
+      }
+
+      return {
+        updatedChantier: effectiveChantier,
+        syncedCount: batchEntries.length + (periodsChanged ? 1 : 0),
+      };
+    },
+    [currentChantierId, journalsByChantierId, profile]
+  );
+
   // Chantier CRUD (keeps React state + localStorage cache synced)
   const handleSaveChantier = async (
     chantier: Chantier,
-    options?: { keepOpen?: boolean }
+    options?: { keepOpen?: boolean; delaisSync?: ProjectControlerDelaisSync }
   ): Promise<boolean> => {
     if (!user) return false;
+    const isExistingChantier = chantiers.some((c) => c.id === chantier.id);
     try {
-      const saved = await saveChantierCloud(chantier, user);
+      let saved = await saveChantierCloud(chantier, user);
+      let delaisSyncedCount = 0;
+
+      if (options?.delaisSync) {
+        const syncRes = await syncProjectControlerDelaisToChantier(
+          saved,
+          options.delaisSync,
+          user,
+          isExistingChantier
+        );
+        saved = syncRes.updatedChantier;
+        delaisSyncedCount = syncRes.syncedCount;
+      }
+
       setChantiers((prev) => {
         const next = [...prev.filter((c) => c.id !== saved.id), saved].sort(
           (a, b) =>
@@ -1165,6 +1623,7 @@ export default function App() {
         setChantierModalOpen(false);
         setEditingChantier(null);
         setPrefillChantier(null);
+        setPrefillDelaisSync(null);
       }
       for (const k of Array.from(autoGenCheckedRef.current)) {
         if (k.startsWith(`${saved.id}|`)) {
@@ -1174,7 +1633,12 @@ export default function App() {
       if (view === 'chantier' && currentChantierId === saved.id) {
         setCurrentChantierId(saved.id);
       }
-      notify('Chantier enregistré dans le cloud.', 'success');
+      notify(
+        delaisSyncedCount > 0
+          ? `Chantier enregistré et ${delaisSyncedCount} élément(s) de la feuille de délais synchronisé(s).`
+          : 'Chantier enregistré dans le cloud.',
+        'success'
+      );
       return true;
     } catch (err) {
       notify(
@@ -1368,6 +1832,17 @@ export default function App() {
     }
 
     if (!canAuthorOnChantier(ch, user) || ch.jdtStatus === 'archived') {
+      setChantierJournals(sortedAsc);
+      setView('chantier');
+      return;
+    }
+
+    const startBound = (ch.dateDebut || '').trim();
+    const closeBound = (ch.closedAt || '').trim();
+    if (
+      (/^\d{4}-\d{2}-\d{2}$/.test(startBound) && today < startBound) ||
+      (/^\d{4}-\d{2}-\d{2}$/.test(closeBound) && today > closeBound)
+    ) {
       setChantierJournals(sortedAsc);
       setView('chantier');
       return;
@@ -1618,7 +2093,7 @@ export default function App() {
         ...ch,
         jdtStatus: 'active',
         standbySince: '',
-        closedAt: '',
+        closedAt: ch.jdtStatus === 'archived' ? '' : ch.closedAt || '',
         standbyPeriods: updatedPeriods,
       },
       user
@@ -1662,6 +2137,73 @@ export default function App() {
     }
   };
 
+  const handleDeleteStandbyPeriod = async (ch: Chantier, periodId: string) => {
+    if (!user || ch.ownerId !== user.uid) return;
+    const targetPeriod = (ch.standbyPeriods || []).find(
+      (p) => p.id === periodId
+    );
+    const nextPeriods = (ch.standbyPeriods || []).filter(
+      (p) => p.id !== periodId
+    );
+    const saved = await saveChantierCloud(
+      { ...ch, standbyPeriods: nextPeriods },
+      user
+    );
+    updateChantierInState(saved);
+    setStandbyModalState((prev) =>
+      prev && prev.chantier.id === saved.id
+        ? { ...prev, chantier: saved }
+        : prev
+    );
+
+    if (targetPeriod) {
+      const list =
+        journalsByChantierId[ch.id] || getCachedJournals(ch.id) || [];
+      const matchingRecap = list.find(
+        (j) =>
+          j.date === targetPeriod.startDate &&
+          j.periodStart === targetPeriod.startDate &&
+          j.periodEnd === targetPeriod.endDate &&
+          !j.signatureControleur &&
+          !j.signatureLecteur
+      );
+      if (matchingRecap) {
+        const cleanedTravaux = stripSpecialDayLinesFromTravaux(
+          matchingRecap.travaux
+        );
+        if (
+          cleanedTravaux.length === 0 &&
+          !(matchingRecap.ouvriers || []).some((o) => o.metier?.trim())
+        ) {
+          await deleteJournalCloud(ch.id, matchingRecap.id).catch(() => {});
+          updateJournalsAndCache(ch.id, (prev) =>
+            prev.filter((item) => item.id !== matchingRecap.id)
+          );
+        } else {
+          const reverted: Journal = {
+            ...matchingRecap,
+            status: 'in_progress',
+            specialType: '',
+            periodStart: '',
+            periodEnd: '',
+            travaux: cleanedTravaux,
+          };
+          await saveJournalCloud(reverted, saved, user).catch(() => {});
+          updateJournalsAndCache(ch.id, (prev) =>
+            prev.map((item) => (item.id === reverted.id ? reverted : item))
+          );
+        }
+      }
+    }
+
+    for (const k of Array.from(autoGenCheckedRef.current)) {
+      if (k.startsWith(`${saved.id}|`)) {
+        autoGenCheckedRef.current.delete(k);
+      }
+    }
+    notify('Période annulée.', 'success');
+  };
+
   const handleArchiveChantier = (ch: Chantier) => {
     if (!user || ch.ownerId !== user.uid) return;
     setConfirmState({
@@ -1671,12 +2213,15 @@ export default function App() {
       onConfirm: async () => {
         setConfirmState(null);
         try {
+          const existingClosedAt = (ch.closedAt || '').trim();
           const saved = await saveChantierCloud(
             {
               ...ch,
               jdtStatus: 'archived',
               standbySince: '',
-              closedAt: todayISO(),
+              closedAt: /^\d{4}-\d{2}-\d{2}$/.test(existingClosedAt)
+                ? existingClosedAt
+                : todayISO(),
             },
             user
           );
@@ -1713,9 +2258,31 @@ export default function App() {
     }
   };
 
+  const getChantierDateBoundsError = (
+    ch: Chantier,
+    iso: string
+  ): string | null => {
+    const startBound = (ch.dateDebut || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(startBound) && iso < startBound) {
+      return `Impossible d’ouvrir un jour avant l’ordre de commencer (${fmtDateFR(startBound)}).`;
+    }
+    const closeBound = (ch.closedAt || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(closeBound) && iso > closeBound) {
+      return `Impossible d’ouvrir un jour après la date de clôture du chantier (${fmtDateFR(closeBound)}).`;
+    }
+    return null;
+  };
+
   const handleNewJournal = async () => {
     if (!currentChantier || !user) return;
     if (!canAuthorOnChantier(currentChantier, user)) return;
+
+    const targetIso = todayISO();
+    const boundsErr = getChantierDateBoundsError(currentChantier, targetIso);
+    if (boundsErr) {
+      notify(boundsErr, 'error');
+      return;
+    }
 
     const sorted = [...chantierJournals].sort(
       (a, b) =>
@@ -1729,7 +2296,7 @@ export default function App() {
       currentChantier,
       user,
       maxNum + 1,
-      todayISO(),
+      targetIso,
       prevJournal
     );
 
@@ -1753,6 +2320,12 @@ export default function App() {
       setCurrentJournalId(existing.id);
       setView('journal');
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      return;
+    }
+
+    const boundsErr = getChantierDateBoundsError(ch, iso);
+    if (boundsErr) {
+      notify(boundsErr, 'error');
       return;
     }
 
@@ -1799,6 +2372,12 @@ export default function App() {
     if (!canAuthorOnChantier(currentChantier, user)) return;
     if (currentChantier.jdtStatus === 'archived') return;
 
+    const boundsErr = getChantierDateBoundsError(currentChantier, iso);
+    if (boundsErr) {
+      notify(boundsErr, 'error');
+      return;
+    }
+
     if (isWeekend) {
       setConfirmState({
         title: `Créer une page pour le week-end (${fmtDateFR(iso)}) ?`,
@@ -1820,11 +2399,20 @@ export default function App() {
     if (!currentChantier || !user || currentChantier.ownerId !== user.uid) {
       return;
     }
+    const clean = nextDateDebut.trim();
+    const cleanClosed = (currentChantier.closedAt || '').trim();
+    if (clean && cleanClosed && clean > cleanClosed) {
+      notify(
+        "L'ordre de commencer ne peut pas être postérieur à la date de clôture du chantier.",
+        'error'
+      );
+      return;
+    }
     try {
       const saved = await saveChantierCloud(
         {
           ...currentChantier,
-          dateDebut: nextDateDebut.trim(),
+          dateDebut: clean,
         },
         user
       );
@@ -1836,8 +2424,8 @@ export default function App() {
       }
       await ensureDailyJournalsUpToToday(saved, chantierJournals, user);
       notify(
-        nextDateDebut
-          ? `Ordre de commencer enregistré (${fmtDateFR(nextDateDebut)}).`
+        clean
+          ? `Ordre de commencer enregistré (${fmtDateFR(clean)}).`
           : 'Ordre de commencer effacé.',
         'success'
       );
@@ -1846,6 +2434,144 @@ export default function App() {
         formatActionError(
           err,
           "Impossible de mettre à jour l'ordre de commencer."
+        ),
+        'error'
+      );
+    }
+  };
+
+  const handleUpdateClosedAt = async (nextClosedAt: string) => {
+    if (!currentChantier || !user || currentChantier.ownerId !== user.uid) {
+      return;
+    }
+    const clean = nextClosedAt.trim();
+    const cleanStart = (currentChantier.dateDebut || '').trim();
+    if (clean && cleanStart && clean < cleanStart) {
+      notify(
+        "La date de clôture ne peut pas être antérieure à l'ordre de commencer.",
+        'error'
+      );
+      return;
+    }
+    try {
+      const saved = await saveChantierCloud(
+        {
+          ...currentChantier,
+          closedAt: clean,
+        },
+        user
+      );
+      updateChantierInState(saved);
+      for (const k of Array.from(autoGenCheckedRef.current)) {
+        if (k.startsWith(`${saved.id}|`)) {
+          autoGenCheckedRef.current.delete(k);
+        }
+      }
+      await ensureDailyJournalsUpToToday(saved, chantierJournals, user);
+      notify(
+        clean
+          ? `Date de clôture du chantier enregistrée (${fmtDateFR(clean)}).`
+          : 'Date de clôture du chantier effacée.',
+        'success'
+      );
+    } catch (err) {
+      notify(
+        formatActionError(
+          err,
+          'Impossible de mettre à jour la date de clôture du chantier.'
+        ),
+        'error'
+      );
+    }
+  };
+
+  const handleCancelSpecialDay = async (targetJournal: Journal) => {
+    if (!currentChantier || !user) return;
+    if (!canAuthorOnChantier(currentChantier, user)) return;
+    if (targetJournal.signatureControleur || targetJournal.signatureLecteur) {
+      notify(
+        'Impossible de modifier une page qui a déjà reçu une signature.',
+        'error'
+      );
+      return;
+    }
+    const specialKind = detectJournalPeriodKind(targetJournal);
+    if (!specialKind) return;
+
+    const isOwner = currentChantier.ownerId === user.uid;
+    const isDelegate =
+      !isOwner && isUserDelegateOnChantier(currentChantier, user.email);
+
+    const cleanedTravaux = stripSpecialDayLinesFromTravaux(
+      targetJournal.travaux
+    );
+    const hasOuvriers = (targetJournal.ouvriers || []).length > 0;
+    const updatedJournal: Journal = {
+      ...targetJournal,
+      status: 'in_progress',
+      specialType: '',
+      periodStart: '',
+      periodEnd: '',
+      travaux: cleanedTravaux,
+      ouvriers: hasOuvriers
+        ? targetJournal.ouvriers
+        : [{ firme: currentChantier.entrepriseNom || '', metier: '', nbre: 1 }],
+      ...(isDelegate
+        ? {
+            authorId: user.uid,
+            authorName:
+              profile?.displayName ||
+              user.displayName ||
+              user.email?.split('@')[0] ||
+              targetJournal.authorName ||
+              'Rédacteur',
+            preposeSurveillance:
+              targetJournal.preposeSurveillance ||
+              resolveDayPrepose(currentChantier, user),
+          }
+        : {}),
+    };
+
+    const previousDraft = editingJournalDraft;
+    setEditingJournalDraft(updatedJournal);
+    pendingSaveRef.current = null;
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+
+    try {
+      await saveJournalCloud(updatedJournal, currentChantier, user);
+      updateJournalsAndCache(currentChantier.id, (prev) =>
+        prev.map((item) => (item.id === updatedJournal.id ? updatedJournal : item))
+      );
+
+      if (
+        isOwner &&
+        targetJournal.date &&
+        isDateInStandbyPeriods(targetJournal.date, currentChantier.standbyPeriods)
+      ) {
+        const nextPeriods = splitOrRemoveStandbyPeriodsForDate(
+          currentChantier.standbyPeriods,
+          targetJournal.date
+        );
+        const savedCh = await saveChantierCloud(
+          { ...currentChantier, standbyPeriods: nextPeriods },
+          user
+        );
+        updateChantierInState(savedCh);
+      }
+
+      notify(
+        `Journée du ${fmtDateJJMMAA(updatedJournal.date)} repassée en jour travaillé normal.`,
+        'success'
+      );
+    } catch (err) {
+      setEditingJournalDraft(previousDraft);
+      notify(
+        formatActionError(
+          err,
+          "Impossible d'annuler ce statut spécial pour le repasser en jour travaillé."
         ),
         'error'
       );
@@ -2337,10 +3063,19 @@ export default function App() {
             new Set([...STANDARD_TRAVAUX_PRESETS, ...pc.postes])
           ),
         });
+        setPrefillDelaisSync(pc.delaisSync);
         setChantierModalOpen(true);
         const label = pc.pseudo || pc.numero || pc.projet || 'Project-Controler';
+        const arretsCount = pc.delaisSync.arrets.length;
+        const markedCount = Object.keys(pc.delaisSync.joursMarques).length;
+        const delaisParts = [
+          arretsCount > 0 ? `${arretsCount} période(s) statée(s)` : '',
+          markedCount > 0 ? `${markedCount} jour(s) marqué(s)` : '',
+        ].filter(Boolean);
         notify(
-          `« ${label} » importé (${pc.postes.length} poste(s)) — vérifiez les infos puis créez le chantier.`,
+          delaisParts.length > 0
+            ? `« ${label} » importé (${pc.postes.length} poste(s) · ${delaisParts.join(', ')}) — vérifiez les infos puis créez le chantier.`
+            : `« ${label} » importé (${pc.postes.length} poste(s)) — vérifiez les infos puis créez le chantier.`,
           'success'
         );
         return;
@@ -2699,10 +3434,12 @@ export default function App() {
               onNewChantier={() => {
                 setEditingChantier(null);
                 setPrefillChantier(null);
+                setPrefillDelaisSync(null);
                 setChantierModalOpen(true);
               }}
               onEditChantier={(ch) => {
                 setPrefillChantier(null);
+                setPrefillDelaisSync(null);
                 setEditingChantier(ch);
                 setChantierModalOpen(true);
               }}
@@ -2738,6 +3475,7 @@ export default function App() {
               }}
               onEditChantier={() => {
                 setPrefillChantier(null);
+                setPrefillDelaisSync(null);
                 setEditingChantier(currentChantier);
                 setChantierModalOpen(true);
               }}
@@ -2780,6 +3518,7 @@ export default function App() {
               }
               onExportWeekPdf={handleExportWeekPdf}
               onUpdateDateDebut={handleUpdateDateDebut}
+              onUpdateClosedAt={handleUpdateClosedAt}
               onCreateJournalForDate={handleCreateJournalForDate}
               onOpenTutorial={() => setConsultTutorialOpen(true)}
               onNotify={notify}
@@ -2801,7 +3540,6 @@ export default function App() {
                 currentChantier.ownerId !== user.uid &&
                 isUserDelegateOnChantier(currentChantier, user.email)
               }
-              currentUserId={user.uid}
               firmSuggestions={firmSuggestions}
               travauxSuggestions={travauxSuggestions}
               onSelectJournal={async (jId) => {
@@ -2811,6 +3549,7 @@ export default function App() {
               }}
               onChange={handleUpdateJournal}
               onToggleStatus={handleToggleJournalStatus}
+              onCancelSpecialDay={handleCancelSpecialDay}
               onSignPage={(role) => {
                 void handleRequestSignJournals(
                   [currentJournal],
@@ -2869,6 +3608,7 @@ export default function App() {
         open={chantierModalOpen}
         editingChantier={editingChantier}
         prefillChantier={prefillChantier}
+        prefillDelaisSync={prefillDelaisSync}
         defaultPrepose={effectiveProfile.defaultPrepose}
         defaultHoraireDebut={effectiveProfile.defaultHoraireDebut}
         defaultHoraireFin={effectiveProfile.defaultHoraireFin}
@@ -2876,6 +3616,7 @@ export default function App() {
           setChantierModalOpen(false);
           setEditingChantier(null);
           setPrefillChantier(null);
+          setPrefillDelaisSync(null);
         }}
         onSave={handleSaveChantier}
         onNotify={notify}
@@ -2941,6 +3682,10 @@ export default function App() {
               }
             : undefined
         }
+        onDeletePeriod={async (periodId) => {
+          if (!standbyModalState) return;
+          await handleDeleteStandbyPeriod(standbyModalState.chantier, periodId);
+        }}
       />
 
       <ConfirmModal

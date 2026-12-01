@@ -254,7 +254,7 @@ service cloud.firestore {
       && (!('authorName' in data) || isStringBounded(data.authorName, 120))
       && (!('preposeSurveillance' in data) || isStringBounded(data.preposeSurveillance, 150))
       && (!('status' in data) || data.status in ['in_progress', 'completed'])
-      && (!('specialType' in data) || data.specialType in ['', 'standby', 'jc', 'jf'])
+      && (!('specialType' in data) || data.specialType in ['', 'standby', 'jc', 'jf', 'intemperie'])
       && (!('periodStart' in data) || isStringBounded(data.periodStart, 20))
       && (!('periodEnd' in data) || isStringBounded(data.periodEnd, 20))
       && data.journalNum is number && data.journalNum >= 1 && data.journalNum <= 99999
@@ -877,7 +877,16 @@ service cloud.firestore {
             || !isValidId(existing().authorId)
             || incoming().authorId == existing().authorId
             || (isDelegateOfChantier(chantierId)
-                && (!('status' in existing()) || existing().status != 'completed')
+                && (
+                  (!('status' in existing()) || existing().status != 'completed')
+                  || (incoming().specialType == ''
+                      && incoming().status == 'in_progress'
+                      && (
+                        (('specialType' in existing()) && existing().specialType in ['jf', 'jc', 'intemperie', 'standby'])
+                        || (existing().travaux is list && existing().travaux.size() > 0 && existing().travaux[0] is string
+                            && existing().travaux[0].matches('^(Jour f[ée]ri[ée]|Cong[ée] Entreprise|Intemp[ée]rie|Chantier stat[ée]).*'))
+                      ))
+                )
                 && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
                 && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
                 && incoming().authorId == request.auth.uid)
@@ -961,7 +970,16 @@ service cloud.firestore {
                       ]))
                 ))
             || (isDelegateOfChantier(chantierId)
-                && (!('status' in existing()) || existing().status != 'completed')
+                && (
+                  (!('status' in existing()) || existing().status != 'completed')
+                  || (incoming().specialType == ''
+                      && incoming().status == 'in_progress'
+                      && (
+                        (('specialType' in existing()) && existing().specialType in ['jf', 'jc', 'intemperie', 'standby'])
+                        || (existing().travaux is list && existing().travaux.size() > 0 && existing().travaux[0] is string
+                            && existing().travaux[0].matches('^(Jour f[ée]ri[ée]|Cong[ée] Entreprise|Intemp[ée]rie|Chantier stat[ée]).*'))
+                      ))
+                )
                 && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
                 && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
                 && (!('signatureControleur' in incoming()) || incoming().signatureControleur == null)
@@ -989,8 +1007,6 @@ service cloud.firestore {
             || (isDelegateOfChantier(chantierId)
                 && 'status' in existing()
                 && existing().status == 'completed'
-                && 'authorId' in existing()
-                && existing().authorId == request.auth.uid
                 && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
                 && incoming().signatureControleur != null
                 && incoming().signatureControleur.signerUid == request.auth.uid

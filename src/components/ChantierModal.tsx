@@ -29,6 +29,7 @@ import {
   isProjectControlerJson,
   parseProjectControlerData,
   parseProjectControlerJsonFile,
+  type ProjectControlerDelaisSync,
   type ProjectControlerImportResult,
 } from '../utils/projectControlerImport';
 import {
@@ -46,13 +47,14 @@ interface ChantierModalProps {
   open: boolean;
   editingChantier: Chantier | null;
   prefillChantier?: Partial<Chantier> | null;
+  prefillDelaisSync?: ProjectControlerDelaisSync | null;
   defaultPrepose?: string;
   defaultHoraireDebut?: string;
   defaultHoraireFin?: string;
   onClose: () => void;
   onSave: (
     chantier: Chantier,
-    options?: { keepOpen?: boolean }
+    options?: { keepOpen?: boolean; delaisSync?: ProjectControlerDelaisSync }
   ) => Promise<boolean | void> | void;
   onNotify: (msg: string, tone?: 'default' | 'success' | 'error') => void;
 }
@@ -63,6 +65,7 @@ export function ChantierModal({
   open,
   editingChantier,
   prefillChantier = null,
+  prefillDelaisSync = null,
   defaultPrepose = '',
   defaultHoraireDebut = '07:30',
   defaultHoraireFin = '16:30',
@@ -81,6 +84,9 @@ export function ChantierModal({
   const [horaireDebut, setHoraireDebut] = useState('07:30');
   const [horaireFin, setHoraireFin] = useState('16:30');
   const [dateDebut, setDateDebut] = useState('');
+  const [closedAt, setClosedAt] = useState('');
+  const [pendingDelaisSync, setPendingDelaisSync] =
+    useState<ProjectControlerDelaisSync | null>(null);
   const [preposeSurveillance, setPreposeSurveillance] = useState('');
   const [postes, setPostes] = useState<string[]>([]);
   const [readerEmails, setReaderEmails] = useState<string[]>([]);
@@ -120,6 +126,8 @@ export function ChantierModal({
     setHoraireDebut(source?.horaireDebut || defaultHoraireDebut);
     setHoraireFin(source?.horaireFin || defaultHoraireFin);
     setDateDebut(source?.dateDebut || '');
+    setClosedAt(source?.closedAt || '');
+    setPendingDelaisSync(prefillDelaisSync || null);
     setPreposeSurveillance(
       editingChantier
         ? editingChantier.preposeSurveillance
@@ -176,6 +184,7 @@ export function ChantierModal({
     open,
     editingChantier,
     prefillChantier,
+    prefillDelaisSync,
     fsSupported,
     defaultPrepose,
     defaultHoraireDebut,
@@ -203,11 +212,18 @@ export function ChantierModal({
     } else if (!postes.length) {
       setPostes([...STANDARD_TRAVAUX_PRESETS]);
     }
+    setPendingDelaisSync(parsed.delaisSync);
     setErrorMsg(null);
     const avenantDetail =
       parsed.avenantsCount > 0 ? ` (dont ${parsed.avenantsCount} avenant(s))` : '';
+    const markedCount = Object.keys(parsed.delaisSync.joursMarques).length;
+    const arretCount = parsed.delaisSync.arrets.length;
+    const delaisDetail =
+      markedCount > 0 || arretCount > 0
+        ? ` · Délais : ${arretCount} période(s) statée(s), ${markedCount} jour(s) marqué(s)`
+        : '';
     onNotify(
-      `Project-Controler importé : ${parsed.filledCount} info(s) · ${parsed.postes.length} poste(s)${avenantDetail}.`,
+      `Project-Controler importé : ${parsed.filledCount} info(s) · ${parsed.postes.length} poste(s)${avenantDetail}${delaisDetail}.`,
       parsed.filledCount > 0 || parsed.postes.length > 0 ? 'success' : 'default'
     );
   };
@@ -323,6 +339,13 @@ export function ChantierModal({
       return null;
     }
 
+    if (dateDebut.trim() && closedAt.trim() && closedAt.trim() < dateDebut.trim()) {
+      setErrorMsg(
+        'La date de clôture du chantier ne peut pas précéder l’ordre de commencer.'
+      );
+      return null;
+    }
+
     for (const raw of readerEmails) {
       const trimmed = raw.trim().toLowerCase();
       if (trimmed && !EMAIL_RE.test(trimmed)) {
@@ -379,7 +402,7 @@ export function ChantierModal({
       postes,
       jdtStatus: editingChantier?.jdtStatus || 'active',
       standbySince: editingChantier?.standbySince || '',
-      closedAt: editingChantier?.closedAt || '',
+      closedAt: closedAt.trim(),
       standbyPeriods: editingChantier?.standbyPeriods || [],
     };
   };
@@ -440,7 +463,9 @@ export function ChantierModal({
     if (!payload) return;
     setSavingBusy(true);
     try {
-      await onSave(payload);
+      await onSave(payload, {
+        delaisSync: pendingDelaisSync || undefined,
+      });
     } finally {
       setSavingBusy(false);
     }
@@ -459,7 +484,10 @@ export function ChantierModal({
 
     setSavingBusy(true);
     try {
-      const savedOk = await onSave(payload, { keepOpen: true });
+      const savedOk = await onSave(payload, {
+        keepOpen: true,
+        delaisSync: pendingDelaisSync || undefined,
+      });
       if (savedOk === false) return;
 
       const { subject, body, shareLink, htmlBefore, htmlAfter } =
@@ -591,7 +619,10 @@ export function ChantierModal({
 
     setSavingBusy(true);
     try {
-      const savedOk = await onSave(payload, { keepOpen: true });
+      const savedOk = await onSave(payload, {
+        keepOpen: true,
+        delaisSync: pendingDelaisSync || undefined,
+      });
       if (savedOk === false) return;
 
       const { subject, body, shareLink, htmlBefore, htmlAfter } =
@@ -751,6 +782,39 @@ export function ChantierModal({
             </div>
           )}
 
+          {pendingDelaisSync &&
+            (pendingDelaisSync.arrets.length > 0 ||
+              Object.keys(pendingDelaisSync.joursMarques).length > 0) && (
+              <div className="px-3.5 py-2.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-950 space-y-1">
+                <div className="font-bold flex items-center gap-1.5">
+                  <FileJson className="w-4 h-4 text-[#0a5b9c] shrink-0" />
+                  <span>
+                    Feuille de délais Project-Controler prête à synchroniser à
+                    l&apos;enregistrement
+                  </span>
+                </div>
+                <div className="text-sky-900 leading-relaxed">
+                  {(() => {
+                    const vals = Object.values(pendingDelaisSync.joursMarques);
+                    const cCount = vals.filter((v) => v === 'conge').length;
+                    const iCount = vals.filter((v) => v === 'intemperie').length;
+                    const fCount = vals.filter((v) => v === 'ferie').length;
+                    const sCount = pendingDelaisSync.arrets.length;
+                    return [
+                      sCount > 0 ? `${sCount} période(s) statée(s)` : '',
+                      cCount > 0 ? `${cCount} congé(s)` : '',
+                      iCount > 0 ? `${iCount} intempérie(s)` : '',
+                      fCount > 0 ? `${fCount} férié(s)` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+                  })()}{' '}
+                  (ajoute en 1re ligne d&apos;activité sans jamais écraser un
+                  JDT existant).
+                </div>
+              </div>
+            )}
+
           {errorMsg && (
             <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -895,7 +959,7 @@ export function ChantierModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
                 Ordre de commencer (début)
@@ -903,7 +967,20 @@ export function ChantierModal({
               <input
                 type="date"
                 value={dateDebut}
+                max={closedAt || undefined}
                 onChange={(e) => setDateDebut(e.target.value)}
+                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 tabular-nums focus:outline-none focus:border-[#0a5b9c]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
+                Date de clôture (fin chantier)
+              </label>
+              <input
+                type="date"
+                value={closedAt}
+                min={dateDebut || undefined}
+                onChange={(e) => setClosedAt(e.target.value)}
                 className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 tabular-nums focus:outline-none focus:border-[#0a5b9c]"
               />
             </div>

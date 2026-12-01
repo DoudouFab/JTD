@@ -24,6 +24,7 @@ interface StandbyResumeModalProps {
     openResumeJournal: boolean;
   }) => Promise<void>;
   onCancelStandby?: () => Promise<void>;
+  onDeletePeriod?: (periodId: string) => Promise<void>;
 }
 
 export function StandbyResumeModal({
@@ -33,6 +34,7 @@ export function StandbyResumeModal({
   onClose,
   onConfirm,
   onCancelStandby,
+  onDeletePeriod,
 }: StandbyResumeModalProps) {
   const [periods, setPeriods] = useState<DraftStandbyOrJcPeriod[]>([]);
   const [resumeDate, setResumeDate] = useState(todayISO());
@@ -40,6 +42,7 @@ export function StandbyResumeModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [cancelingStandby, setCancelingStandby] = useState(false);
+  const [deletingPeriodId, setDeletingPeriodId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || !chantier) return;
@@ -409,16 +412,45 @@ export function StandbyResumeModal({
           </div>
 
           {existingPeriods.length > 0 && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Statages &amp; congés (C) déjà enregistrés ({existingPeriods.length})
               </div>
               {existingPeriods.map((ep) => (
                 <div
                   key={ep.id}
-                  className="text-xs text-slate-700 tabular-nums"
+                  className="flex items-center justify-between gap-2 text-xs text-slate-700 tabular-nums"
                 >
-                  • {formatPeriodRecapLine(ep.startDate, ep.endDate, ep.kind || 'standby', ep.note)}
+                  <span>
+                    • {formatPeriodRecapLine(ep.startDate, ep.endDate, ep.kind || 'standby', ep.note)}
+                  </span>
+                  {onDeletePeriod && (
+                    <button
+                      type="button"
+                      disabled={deletingPeriodId === ep.id || submitting}
+                      onClick={async () => {
+                        setDeletingPeriodId(ep.id);
+                        setErrorMsg(null);
+                        try {
+                          await onDeletePeriod(ep.id);
+                        } catch (err) {
+                          setErrorMsg(
+                            formatModalError(
+                              err,
+                              'Impossible d’annuler cette période.'
+                            )
+                          );
+                        } finally {
+                          setDeletingPeriodId(null);
+                        }
+                      }}
+                      className="min-h-[28px] px-2 rounded-lg border border-slate-200 bg-white hover:border-red-300 hover:bg-red-50 hover:text-red-700 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-50"
+                      title="Annuler cette période (si le chantier a finalement été travaillé)"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      {deletingPeriodId === ep.id ? '…' : 'Annuler'}
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

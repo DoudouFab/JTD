@@ -32,7 +32,10 @@ import {
   type Ouvrier,
 } from '../types';
 import { dayNameFR, fmtDateFR, getChantierDisplayTitle } from '../utils/dates';
-import { formatJournalDateTabLabel } from '../utils/jdtStatus';
+import {
+  detectJournalPeriodKind,
+  formatJournalDateTabLabel,
+} from '../utils/jdtStatus';
 import {
   addWordToCustomDictionary,
   checkJournalSpelling,
@@ -54,12 +57,12 @@ interface JournalEditorViewProps {
   previousJournal: Journal | null;
   isOwner: boolean;
   isDelegate?: boolean;
-  currentUserId?: string;
   firmSuggestions: string[];
   travauxSuggestions: string[];
   onSelectJournal?: (journalId: string) => void;
   onChange: (updated: Journal) => void;
   onToggleStatus: (nextStatus: 'in_progress' | 'completed') => void;
+  onCancelSpecialDay?: (journal: Journal) => Promise<void> | void;
   onSignPage: (role: 'controleur' | 'lecteur') => void;
   onBack: () => void;
   onPrintSingle: () => void;
@@ -76,12 +79,12 @@ export function JournalEditorView({
   previousJournal,
   isOwner,
   isDelegate = false,
-  currentUserId = '',
   firmSuggestions,
   travauxSuggestions,
   onSelectJournal,
   onChange,
   onToggleStatus,
+  onCancelSpecialDay,
   onSignPage,
   onBack,
   onPrintSingle,
@@ -93,6 +96,7 @@ export function JournalEditorView({
     canAuthorRole ? 'form' : 'preview'
   );
   const [spellOpen, setSpellOpen] = useState(false);
+  const [cancelingSpecial, setCancelingSpecial] = useState(false);
   const [customDict, setCustomDict] = useState<Set<string>>(() =>
     loadCustomDictionary()
   );
@@ -113,11 +117,13 @@ export function JournalEditorView({
     : 'lecteur';
   const canMarkCompleted = canAuthorRole && !isSignedAny && !isCompleted;
   const canReopenToInProgress = isOwner && !isSignedAny && isCompleted;
+  const specialPeriodKind = detectJournalPeriodKind(journal);
+  const canCancelSpecialDay = Boolean(
+    specialPeriodKind && canAuthorRole && !isSignedAny && onCancelSpecialDay
+  );
   const needsMySignature =
     isCompleted &&
-    (currentRole === 'controleur'
-      ? !isSignedCtrl && (isOwner || journal.authorId === currentUserId)
-      : !isSignedReader);
+    (currentRole === 'controleur' ? !isSignedCtrl : !isSignedReader);
 
   const spellIssues = useMemo(
     () => (readOnly ? [] : checkJournalSpelling(journal, customDict)),
@@ -583,13 +589,50 @@ export function JournalEditorView({
         </div>
       )}
 
+      {/* Special Day Cancellation Banner (JF / Congé / Intempérie / Staté -> worked day) */}
+      {canCancelSpecialDay && onCancelSpecialDay && (
+        <div className="rounded-2xl border border-[#0a5b9c]/30 bg-[#0a5b9c]/[0.06] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="text-xs text-slate-800 leading-relaxed">
+            <strong className="text-[#0a5b9c]">
+              {specialPeriodKind === 'jf'
+                ? 'Jour férié (JF)'
+                : specialPeriodKind === 'jc'
+                  ? 'Congé Entreprise (C)'
+                  : specialPeriodKind === 'intemperie'
+                    ? 'Intempérie'
+                    : 'Chantier staté'}
+            </strong>{' '}
+            : si ce jour ou cette période a finalement été travaillé sur le
+            chantier, vous pouvez l&apos;annuler pour repasser la page en{' '}
+            <strong>jour travaillé normal</strong>.
+          </div>
+          <button
+            type="button"
+            disabled={cancelingSpecial}
+            onClick={async () => {
+              setCancelingSpecial(true);
+              try {
+                await onCancelSpecialDay(journal);
+              } finally {
+                setCancelingSpecial(false);
+              }
+            }}
+            className="min-h-[38px] px-3.5 rounded-xl bg-white border border-[#0a5b9c] hover:bg-[#0a5b9c] hover:text-white text-[#0a5b9c] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-60"
+          >
+            {cancelingSpecial
+              ? 'Annulation…'
+              : 'Annuler et passer en jour travaillé'}
+          </button>
+        </div>
+      )}
+
       {/* Read-only / Locked Notice */}
       {readOnly && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 flex items-center gap-3 text-xs text-amber-950">
           <Lock className="w-4 h-4 text-amber-700 shrink-0" />
           <span>
             {delegateLocked
-              ? 'Page terminée et verrouillée : en tant que rédacteur remplaçant, vous ne pouvez plus modifier une page déjà validée (vous pouvez uniquement signer celles que vous avez rédigées).'
+              ? 'Page terminée et verrouillée : en tant que rédacteur remplaçant, vous pouvez la consulter et la signer via e-ID (ou annuler un jour férié/congé/intempérie non signé ci-dessus s’il est travaillé).'
               : !canAuthorRole
                 ? isSignedAny
                   ? 'Consultation en lecture seule · Cette page a reçu une signature authentifiée et est définitivement verrouillée.'
