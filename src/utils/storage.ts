@@ -19,6 +19,7 @@ function normalizeSignature(val: unknown): string {
 function normalizeChantier(raw: Partial<Chantier>): Chantier {
   return {
     id: String(raw.id || uid()),
+    pseudo: raw.pseudo ? String(raw.pseudo) : '',
     numero: String(raw.numero || ''),
     projet: String(raw.projet || ''),
     entrepriseNom: String(raw.entrepriseNom || ''),
@@ -29,6 +30,7 @@ function normalizeChantier(raw: Partial<Chantier>): Chantier {
     horaireFin: String(raw.horaireFin || '16:30'),
     preposeSurveillance: String(raw.preposeSurveillance || ''),
     postes: Array.isArray(raw.postes) ? raw.postes.map(String) : [],
+    dateDebut: raw.dateDebut ? String(raw.dateDebut) : '',
   };
 }
 
@@ -44,6 +46,12 @@ function normalizeJournal(raw: Partial<Journal>): Journal {
   return {
     id: String(raw.id || uid()),
     chantierId: String(raw.chantierId || ''),
+    specialType:
+      raw.specialType === 'standby' ||
+      raw.specialType === 'jc' ||
+      raw.specialType === 'jf'
+        ? raw.specialType
+        : '',
     journalNum: Number(raw.journalNum) || 1,
     date: String(raw.date || ''),
     horaireDebut: String(raw.horaireDebut || ''),

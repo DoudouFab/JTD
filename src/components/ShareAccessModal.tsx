@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Chantier, ChantierShare, ShareInvite } from '../types';
+import { copyMaskedLinkHtml } from '../utils/clipboardHtml';
 import {
   createShareInvite,
   deactivateShareInvite,
@@ -120,6 +121,25 @@ export function ShareAccessModal({
     const url = new URL(window.location.href);
     url.searchParams.set('invite', code);
     return url.toString();
+  };
+
+  const copyMaskedInviteLink = async (code: string) => {
+    const inviteUrl = buildInviteUrl(code);
+    const label = `Ouvrir le dossier ${chantier.numero || chantier.projet || 'Mes JDT'}`;
+    const ok = await copyMaskedLinkHtml({
+      url: inviteUrl,
+      linkLabel: label,
+      plainTextFallback: `Accès Mes JDT (${chantier.numero || chantier.projet || 'Chantier'})\nCode d'accès : ${code}\nOuvrir le dossier : ${inviteUrl}`,
+      htmlBefore: `Accès au journal des travaux (${chantier.numero ? `${chantier.numero} — ` : ''}${chantier.projet || 'Mes JDT'})\nCode temporaire : ${code}`,
+    });
+    if (ok) {
+      onNotify(
+        'Lien HTML masqué copié (collez-le directement dans votre e-mail).',
+        'success'
+      );
+    } else {
+      onNotify('Copie automatique impossible.', 'error');
+    }
   };
 
   return (
@@ -365,16 +385,12 @@ export function ShareAccessModal({
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          void copyText(
-                            buildInviteUrl(inv.code),
-                            'Lien temporaire copié.'
-                          )
-                        }
-                        className="min-h-[36px] px-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1 cursor-pointer"
+                        onClick={() => void copyMaskedInviteLink(inv.code)}
+                        className="min-h-[36px] px-2.5 rounded-lg border border-[#0a5b9c]/35 bg-[#0a5b9c]/[0.05] hover:bg-[#0a5b9c]/10 text-xs font-semibold text-[#0a5b9c] flex items-center gap-1 cursor-pointer"
+                        title="Copier un lien HTML cliquable qui masque l'adresse brute"
                       >
                         <Link2 className="w-3.5 h-3.5" />
-                        Lien
+                        Lien masqué
                       </button>
                       <button
                         type="button"

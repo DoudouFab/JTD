@@ -84,7 +84,7 @@ export interface Journal {
   authorId?: string;
   authorName?: string;
   status?: JournalStatus;
-  specialType?: 'standby' | 'jc' | '';
+  specialType?: 'standby' | 'jc' | 'jf' | '';
   periodStart?: string;
   periodEnd?: string;
   journalNum: number;
@@ -148,6 +148,7 @@ export interface Chantier {
   horaireFin: string;
   preposeSurveillance: string;
   postes: string[];
+  dateDebut?: string; // Ordre de commencer (YYYY-MM-DD)
   jdtStatus?: ChantierJdtStatus;
   standbySince?: string;
   closedAt?: string;

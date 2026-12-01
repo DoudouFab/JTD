@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
+  Calendar,
   CalendarClock,
   CalendarOff,
   CheckCircle2,
@@ -10,6 +11,8 @@ import {
   Copy,
   FileDown,
   FolderArchive,
+  HelpCircle,
+  ListChecks,
   Lock,
   PauseCircle,
   Pencil,
@@ -25,6 +28,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { Chantier, ChantierShare, Journal } from '../types';
+import { AnnualCalendarView } from './AnnualCalendarView';
 import {
   dayNameFR,
   fmtDateFR,
@@ -72,6 +76,10 @@ interface ChantierDetailViewProps {
   ) => void;
   onPrintWeek: (weekJournals: Journal[]) => void;
   onExportWeekPdf: (weekJournals: Journal[]) => void;
+  onUpdateDateDebut?: (dateDebut: string) => Promise<void>;
+  onCreateJournalForDate?: (iso: string, isWeekend: boolean) => void;
+  onOpenTutorial?: () => void;
+  onNotify?: (msg: string, tone?: 'default' | 'success' | 'error') => void;
   onRefresh?: () => void;
   refreshing?: boolean;
 }
@@ -102,11 +110,26 @@ export function ChantierDetailView({
   onSignJournals,
   onPrintWeek,
   onExportWeekPdf,
+  onUpdateDateDebut,
+  onCreateJournalForDate,
+  onOpenTutorial,
+  onNotify,
   onRefresh,
   refreshing,
 }: ChantierDetailViewProps) {
+  const [activeTab, setActiveTab] = useState<'calendar' | 'sign_queue' | 'weeks'>(
+    'calendar'
+  );
   const [query, setQuery] = useState('');
+  const [selectedSignIds, setSelectedSignIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const normalizedQuery = query.trim().toLowerCase();
+
+  useEffect(() => {
+    setActiveTab('calendar');
+    setSelectedSignIds(new Set());
+  }, [chantier.id]);
 
   const isOwner = chantier.ownerId === currentUserId;
   const emailLower = currentUserEmail.trim().toLowerCase();
@@ -124,9 +147,45 @@ export function ChantierDetailView({
     : 'lecteur';
   const jdtStatus = chantier.jdtStatus || 'active';
 
-  const sorted = [...journals].sort(
-    (a, b) =>
-      (a.date || '').localeCompare(b.date || '') || a.journalNum - b.journalNum
+  const sorted = useMemo(
+    () =>
+      [...journals].sort(
+        (a, b) =>
+          (a.date || '').localeCompare(b.date || '') ||
+          a.journalNum - b.journalNum
+      ),
+    [journals]
+  );
+
+  const readyToSignJournals = useMemo(
+    () =>
+      sorted.filter((j) => {
+        if (j.status !== 'completed') return false;
+        if (currentRole === 'controleur') {
+          return (
+            !j.signatureControleur &&
+            (isOwner || j.authorId === currentUserId)
+          );
+        }
+        return !j.signatureLecteur;
+      }),
+    [currentRole, currentUserId, isOwner, sorted]
+  );
+
+  const alreadySignedByRole = useMemo(
+    () =>
+      sorted.filter((j) => {
+        if (j.status !== 'completed') return false;
+        return currentRole === 'controleur'
+          ? Boolean(j.signatureControleur)
+          : Boolean(j.signatureLecteur);
+      }),
+    [currentRole, sorted]
+  );
+
+  const selectedSignJournals = useMemo(
+    () => readyToSignJournals.filter((j) => selectedSignIds.has(j.id)),
+    [readyToSignJournals, selectedSignIds]
   );
 
   // Full week grouping (never skewed by search filter)
@@ -448,12 +507,24 @@ export function ChantierDetailView({
               téléchargeable une fois signé par les deux parties.
             </div>
           </div>
-          {shareInfo && (
-            <div className="text-xs font-semibold text-amber-900 tabular-nums shrink-0">
-              Valable jusqu&apos;au{' '}
-              {new Date(shareInfo.expiresAtMs).toLocaleString('fr-BE')}
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {shareInfo && (
+              <div className="text-xs font-semibold text-amber-900 tabular-nums">
+                Valable jusqu&apos;au{' '}
+                {new Date(shareInfo.expiresAtMs).toLocaleString('fr-BE')}
+              </div>
+            )}
+            {onOpenTutorial && (
+              <button
+                type="button"
+                onClick={onOpenTutorial}
+                className="min-h-[38px] px-3 rounded-xl border border-amber-300 bg-white hover:bg-amber-100/70 text-amber-900 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <HelpCircle className="w-4 h-4 text-amber-700" />
+                Mode d&apos;emploi
+              </button>
+            )}
+          </div>
         </div>
       ) : null}
 
@@ -566,63 +637,348 @@ export function ChantierDetailView({
         )}
       </div>
 
-      {/* Horizontal Date Tabs (JJ/MM/AA or single-page Staté / JC recap) */}
-      {sorted.length > 0 && (
-        <div className="rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-            Pages du dossier par date (JJ/MM/AA)
-          </div>
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-            {[...sorted].reverse().map((j) => {
-              const kind = detectJournalPeriodKind(j);
-              const isCompleted = j.status === 'completed';
-              const isSignedBoth =
-                Boolean(j.signatureControleur) && Boolean(j.signatureLecteur);
+      {/* 3-Tab Switcher: Annual Calendar (Default) / Ready to Sign Queue / Weeks & PDF */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-1.5 grid grid-cols-3 gap-1.5">
+        <button
+          type="button"
+          onClick={() => setActiveTab('calendar')}
+          className={`min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+            activeTab === 'calendar'
+              ? 'bg-[#0a5b9c] text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+          }`}
+        >
+          <Calendar className="w-4 h-4 shrink-0" />
+          <span className="truncate">Calendrier annuel</span>
+        </button>
 
-              return (
-                <button
-                  key={j.id}
-                  type="button"
-                  onClick={() => onOpenJournal(j.id)}
-                  title={`Journal N° ${j.journalNum} · ${fmtDateFR(j.date)}`}
-                  className={`min-h-[34px] px-3 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 tabular-nums flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    kind === 'jc'
-                      ? 'border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900'
-                      : kind === 'standby'
-                        ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
-                        : isSignedBoth
-                          ? 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900'
-                          : isCompleted
-                            ? 'border-[#0a5b9c]/35 bg-[#0a5b9c]/[0.06] hover:bg-[#0a5b9c]/10 text-[#0a5b9c]'
-                            : 'border-amber-300 bg-amber-50/70 hover:bg-amber-100 text-amber-900'
-                  }`}
-                >
-                  <span>{formatJournalDateTabLabel(j)}</span>
-                  {isSignedBoth ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  ) : !isCompleted ? (
-                    <Clock className="w-3 h-3 text-amber-700 shrink-0" />
-                  ) : null}
-                </button>
-              );
-            })}
+        <button
+          type="button"
+          onClick={() => setActiveTab('sign_queue')}
+          className={`min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+            activeTab === 'sign_queue'
+              ? 'bg-[#0a5b9c] text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+          }`}
+        >
+          <ShieldCheck className="w-4 h-4 shrink-0" />
+          <span className="truncate">Prêts à signer</span>
+          {readyToSignJournals.length > 0 && (
+            <span
+              className={`px-1.5 py-0.5 rounded-md text-[11px] font-black tabular-nums leading-none ${
+                activeTab === 'sign_queue'
+                  ? 'bg-white text-[#0a5b9c]'
+                  : 'bg-amber-100 text-amber-900'
+              }`}
+            >
+              {readyToSignJournals.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('weeks')}
+          className={`min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+            activeTab === 'weeks'
+              ? 'bg-[#0a5b9c] text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+          }`}
+        >
+          <ListChecks className="w-4 h-4 shrink-0" />
+          <span className="truncate">Semaines &amp; PDF ({weeks.length})</span>
+        </button>
+      </div>
+
+      {/* TAB 1: ANNUAL CALENDAR */}
+      {activeTab === 'calendar' && (
+        <AnnualCalendarView
+          chantier={chantier}
+          journals={sorted}
+          canAuthor={canAuthor}
+          isOwner={isOwner}
+          onOpenJournal={onOpenJournal}
+          onCreateJournalForDate={onCreateJournalForDate}
+          onUpdateDateDebut={onUpdateDateDebut}
+          onNotify={onNotify}
+        />
+      )}
+
+      {/* TAB 2: MULTI-SIGNATURE QUEUE (Pages Terminées prêtes à signer) */}
+      {activeTab === 'sign_queue' && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-[#0a5b9c]" />
+                  Journées terminées prêtes à signer ({readyToSignJournals.length})
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Consultez librement les fiches ou sélectionnez-en plusieurs
+                  pour enchaîner vos signatures en une seule vérification e-ID (
+                  {currentRole === 'controleur'
+                    ? 'rôle Rédacteur / Contrôleur'
+                    : 'rôle Consultation / Entrepreneur'}
+                  ).
+                </p>
+              </div>
+
+              {readyToSignJournals.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedSignIds.size === readyToSignJournals.length) {
+                        setSelectedSignIds(new Set());
+                      } else {
+                        setSelectedSignIds(
+                          new Set(readyToSignJournals.map((j) => j.id))
+                        );
+                      }
+                    }}
+                    className="min-h-[40px] px-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    {selectedSignIds.size === readyToSignJournals.length
+                      ? 'Tout désélectionner'
+                      : `Tout sélectionner (${readyToSignJournals.length})`}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targets =
+                        selectedSignJournals.length > 0
+                          ? selectedSignJournals
+                          : readyToSignJournals;
+                      onSignJournals(
+                        targets,
+                        currentRole,
+                        `${targets.length} page(s) terminée(s)`
+                      );
+                    }}
+                    className="min-h-[40px] px-4 rounded-xl bg-[#0a5b9c] hover:bg-[#063f6e] text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    {selectedSignJournals.length > 0
+                      ? `Signer la sélection (${selectedSignJournals.length} · e-ID)`
+                      : `Tout signer (${readyToSignJournals.length} · e-ID)`}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {readyToSignJournals.length === 0 ? (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-6 text-center">
+                <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto mb-2" />
+                <div className="text-sm font-bold text-emerald-950">
+                  Aucune page en attente de votre signature
+                </div>
+                <p className="text-xs text-emerald-800 mt-1">
+                  Toutes les journées marquées « Page terminée » ont déjà reçu
+                  votre signature.
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+                {[...readyToSignJournals].reverse().map((j) => {
+                  const checked = selectedSignIds.has(j.id);
+                  const kind = detectJournalPeriodKind(j);
+                  const tabLabel = formatJournalDateTabLabel(j);
+                  const cleanTravaux = (j.travaux || [])
+                    .map((t) => t.trim())
+                    .filter(Boolean);
+                  const preview = cleanTravaux[0] || 'Aucun détail saisi';
+
+                  return (
+                    <div
+                      key={j.id}
+                      className={`px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                        checked ? 'bg-[#0a5b9c]/[0.04]' : 'bg-white hover:bg-slate-50/80'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => {
+                            setSelectedSignIds((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(j.id)) next.delete(j.id);
+                              else next.add(j.id);
+                              return next;
+                            });
+                          }}
+                          aria-label={`Sélectionner ${tabLabel}`}
+                          className="w-5 h-5 mt-0.5 rounded border-slate-300 text-[#0a5b9c] focus:ring-[#0a5b9c] cursor-pointer shrink-0"
+                        />
+                        <div
+                          onClick={() => onOpenJournal(j.id)}
+                          className="min-w-0 flex-1 cursor-pointer"
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`text-sm font-extrabold tabular-nums ${
+                                kind === 'jf'
+                                  ? 'text-purple-800'
+                                  : kind === 'jc'
+                                    ? 'text-sky-800'
+                                    : kind === 'standby'
+                                      ? 'text-amber-800'
+                                      : 'text-[#0a5b9c]'
+                              }`}
+                            >
+                              {tabLabel}
+                            </span>
+                            <span className="text-sm font-semibold text-slate-900">
+                              {dayNameFR(j.date)}
+                            </span>
+                            <span className="text-xs font-mono text-slate-400">
+                              N° {j.journalNum}
+                            </span>
+                            {j.signatureControleur && (
+                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-900">
+                                Signé rédacteur : {j.signatureControleur.signerName}
+                              </span>
+                            )}
+                            {j.signatureLecteur && (
+                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-200 text-emerald-950">
+                                Signé lecteur : {j.signatureLecteur.signerName}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-600 truncate mt-1">
+                            {preview}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0 pl-8 sm:pl-0">
+                        <button
+                          type="button"
+                          onClick={() => onOpenJournal(j.id)}
+                          className="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                        >
+                          Consulter
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSignJournals(
+                              [j],
+                              currentRole,
+                              `${tabLabel} (N° ${j.journalNum})`
+                            )
+                          }
+                          className="min-h-[38px] px-3 rounded-xl bg-[#0a5b9c] hover:bg-[#063f6e] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          Signer
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
+
+          {alreadySignedByRole.length > 0 && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-2.5">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Déjà signées par votre rôle ({alreadySignedByRole.length})
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[...alreadySignedByRole].reverse().map((j) => {
+                  const bothSigned =
+                    Boolean(j.signatureControleur) && Boolean(j.signatureLecteur);
+                  return (
+                    <button
+                      key={j.id}
+                      type="button"
+                      onClick={() => onOpenJournal(j.id)}
+                      className={`min-h-[34px] px-3 rounded-lg border text-xs font-bold tabular-nums flex items-center gap-1.5 cursor-pointer ${
+                        bothSigned
+                          ? 'border-emerald-500 bg-emerald-200/80 text-emerald-950'
+                          : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                      {formatJournalDateTabLabel(j)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Filter */}
-      {journals.length > 0 && (
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filtrer les journaux par date (JJ/MM/AA), travaux, firme, événement…"
-            className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0a5b9c] focus:ring-2 focus:ring-[#0a5b9c]/15"
-          />
-        </div>
-      )}
+      {/* TAB 3: WEEKS & PDF + DATE PILLS */}
+      {activeTab === 'weeks' && (
+        <>
+          {/* Horizontal Date Tabs (JJ/MM/AA or single-page Staté / JC / JF recap) */}
+          {sorted.length > 0 && (
+            <div className="rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+                Pages du dossier par date (JJ/MM/AA)
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                {[...sorted].reverse().map((j) => {
+                  const kind = detectJournalPeriodKind(j);
+                  const isCompleted = j.status === 'completed';
+                  const isSignedBoth =
+                    Boolean(j.signatureControleur) &&
+                    Boolean(j.signatureLecteur);
+
+                  return (
+                    <button
+                      key={j.id}
+                      type="button"
+                      onClick={() => onOpenJournal(j.id)}
+                      title={`Journal N° ${j.journalNum} · ${fmtDateFR(j.date)}`}
+                      className={`min-h-[34px] px-3 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 tabular-nums flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        kind === 'jf'
+                          ? 'border-purple-300 bg-purple-50 hover:bg-purple-100 text-purple-900'
+                          : kind === 'jc'
+                            ? 'border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900'
+                            : kind === 'standby'
+                              ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
+                              : isSignedBoth
+                                ? 'border-emerald-400 bg-emerald-200/80 hover:bg-emerald-200 text-emerald-950'
+                                : j.signatureControleur
+                                  ? 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900'
+                                  : isCompleted
+                                    ? 'border-[#0a5b9c]/35 bg-[#0a5b9c]/[0.06] hover:bg-[#0a5b9c]/10 text-[#0a5b9c]'
+                                    : 'border-amber-300 bg-amber-50/70 hover:bg-amber-100 text-amber-900'
+                      }`}
+                    >
+                      <span>{formatJournalDateTabLabel(j)}</span>
+                      {isSignedBoth ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      ) : !isCompleted ? (
+                        <Clock className="w-3 h-3 text-amber-700 shrink-0" />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Filter */}
+          {journals.length > 0 && (
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filtrer les journaux par date (JJ/MM/AA), travaux, firme, événement…"
+                className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0a5b9c] focus:ring-2 focus:ring-[#0a5b9c]/15"
+              />
+            </div>
+          )}
 
       {/* Weeks List */}
       {journals.length === 0 ? (
@@ -826,11 +1182,13 @@ export function ChantierDetailView({
                           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                             <span
                               className={`text-sm font-extrabold tabular-nums ${
-                                periodKind === 'jc'
-                                  ? 'text-sky-800'
-                                  : periodKind === 'standby'
-                                    ? 'text-amber-800'
-                                    : 'text-[#0a5b9c]'
+                                periodKind === 'jf'
+                                  ? 'text-purple-800'
+                                  : periodKind === 'jc'
+                                    ? 'text-sky-800'
+                                    : periodKind === 'standby'
+                                      ? 'text-amber-800'
+                                      : 'text-[#0a5b9c]'
                               }`}
                             >
                               {tabLabel}
@@ -970,6 +1328,8 @@ export function ChantierDetailView({
             );
           })}
         </div>
+      )}
+        </>
       )}
     </div>
   );

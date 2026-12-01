@@ -15,8 +15,11 @@ import {
   KeyRound,
   RefreshCw,
   UserCheck,
+  Link2,
+  EyeOff,
 } from 'lucide-react';
 import { STANDARD_TRAVAUX_PRESETS, type Chantier } from '../types';
+import { copyMaskedLinkHtml } from '../utils/clipboardHtml';
 import {
   clampEmailList,
   generateDossierPinCode,
@@ -77,12 +80,14 @@ export function ChantierModal({
   const [adresseChantier, setAdresseChantier] = useState('');
   const [horaireDebut, setHoraireDebut] = useState('07:30');
   const [horaireFin, setHoraireFin] = useState('16:30');
+  const [dateDebut, setDateDebut] = useState('');
   const [preposeSurveillance, setPreposeSurveillance] = useState('');
   const [postes, setPostes] = useState<string[]>([]);
   const [readerEmails, setReaderEmails] = useState<string[]>([]);
   const [delegateEmails, setDelegateEmails] = useState<string[]>([]);
   const [delegateName, setDelegateName] = useState('');
   const [readerAccessCode, setReaderAccessCode] = useState<string>('');
+  const [maskUrlInEmail, setMaskUrlInEmail] = useState(true);
   const [savingBusy, setSavingBusy] = useState(false);
 
   const [dayFolderName, setDayFolderName] = useState<string | null>(null);
@@ -114,6 +119,7 @@ export function ChantierModal({
     setAdresseChantier(source?.adresseChantier || '');
     setHoraireDebut(source?.horaireDebut || defaultHoraireDebut);
     setHoraireFin(source?.horaireFin || defaultHoraireFin);
+    setDateDebut(source?.dateDebut || '');
     setPreposeSurveillance(
       editingChantier
         ? editingChantier.preposeSurveillance
@@ -186,6 +192,7 @@ export function ChantierModal({
     if (parsed.entrepriseAdresse) setEntrepriseAdresse(parsed.entrepriseAdresse);
     if (parsed.references) setReferences(parsed.references);
     if (parsed.adresseChantier) setAdresseChantier(parsed.adresseChantier);
+    if (parsed.dateDebut) setDateDebut(parsed.dateDebut);
     if (parsed.preposeSurveillance) {
       setPreposeSurveillance(parsed.preposeSurveillance);
     }
@@ -367,6 +374,7 @@ export function ChantierModal({
       adresseChantier: adresseChantier.trim(),
       horaireDebut: horaireDebut || '07:30',
       horaireFin: horaireFin || '16:30',
+      dateDebut: dateDebut.trim(),
       preposeSurveillance: preposeSurveillance.trim(),
       postes,
       jdtStatus: editingChantier?.jdtStatus || 'active',
@@ -396,11 +404,12 @@ export function ChantierModal({
       normalizeDossierPinCode(pinOverride || readerAccessCode) ||
       generateDossierPinCode();
     const subject = `Accès Journal des travaux — ${titre} (Réf. ${refText})`;
-    const body = [
+    const headerLines = [
       'Bonjour,',
       '',
       `Voici vos accès à la consultation de votre journal des travaux (référence : ${refText}${projet.trim() ? ` — ${projet.trim()}` : ''}) :`,
-      `Lien d'accès au dossier : ${shareLink}`,
+    ];
+    const footerLines = [
       `Code d'accès (6 chiffres) : ${effectivePin}`,
       '',
       'Comment vous connecter :',
@@ -412,8 +421,17 @@ export function ChantierModal({
       preposeSurveillance.trim()
         ? `Bien à vous,\n${preposeSurveillance.trim()}`
         : 'Bien à vous,',
+    ];
+    const body = [
+      ...headerLines,
+      maskUrlInEmail
+        ? `Application : Mes JDT — INASEP (Dossier Réf. ${refText}) — [Collez ici le lien cliquable copié ou ouvrez votre application Mes JDT]`
+        : `Lien d'accès au dossier : ${shareLink}`,
+      ...footerLines,
     ].join('\n');
-    return { subject, body, shareLink, effectivePin };
+    const htmlBefore = headerLines.join('\n');
+    const htmlAfter = footerLines.join('\n');
+    return { subject, body, shareLink, effectivePin, htmlBefore, htmlAfter };
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -444,11 +462,23 @@ export function ChantierModal({
       const savedOk = await onSave(payload, { keepOpen: true });
       if (savedOk === false) return;
 
-      const { subject, body } = buildEmailContent(payload.readerAccessCode);
+      const { subject, body, shareLink, htmlBefore, htmlAfter } =
+        buildEmailContent(payload.readerAccessCode);
+      if (maskUrlInEmail) {
+        await copyMaskedLinkHtml({
+          url: shareLink,
+          linkLabel: 'Ouvrir le dossier dans Mes JDT',
+          plainTextFallback: `Objet : ${subject}\n\n${htmlBefore}\nOuvrir le dossier dans Mes JDT (${shareLink})\n${htmlAfter}`,
+          htmlBefore,
+          htmlAfter,
+        });
+      }
       const mailtoHref = `mailto:${encodeURIComponent(emails.join(','))}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
       window.location.href = mailtoHref;
       onNotify(
-        `Chantier enregistré et e-mail préparé pour ${emails.join(', ')}.`,
+        maskUrlInEmail
+          ? `Chantier enregistré, e-mail prêt et lien masqué copié pour ${emails.join(', ')}.`
+          : `Chantier enregistré et e-mail préparé pour ${emails.join(', ')}.`,
         'success'
       );
     } finally {
@@ -459,11 +489,46 @@ export function ChantierModal({
   const handleCopyEmailText = async () => {
     const payload = validateAndBuildChantier();
     if (!payload) return;
-    const { subject, body } = buildEmailContent(payload.readerAccessCode);
-    try {
-      await navigator.clipboard.writeText(`Objet : ${subject}\n\n${body}`);
-      onNotify('Message d’accès et lien copiés dans le presse-papiers.', 'success');
-    } catch {
+    const { subject, body, shareLink, htmlBefore, htmlAfter } =
+      buildEmailContent(payload.readerAccessCode);
+    const ok = maskUrlInEmail
+      ? await copyMaskedLinkHtml({
+          url: shareLink,
+          linkLabel: 'Ouvrir le dossier dans Mes JDT',
+          plainTextFallback: `Objet : ${subject}\n\n${body}`,
+          htmlBefore: `Objet : ${subject}\n\n${htmlBefore}`,
+          htmlAfter,
+        })
+      : await navigator.clipboard
+          .writeText(`Objet : ${subject}\n\n${body}`)
+          .then(() => true)
+          .catch(() => false);
+    if (ok) {
+      onNotify(
+        maskUrlInEmail
+          ? 'Message copié avec lien HTML masqué (collez dans Gmail/Outlook).'
+          : 'Message d’accès et lien copiés dans le presse-papiers.',
+        'success'
+      );
+    } else {
+      onNotify('Copie automatique impossible sur ce navigateur.', 'error');
+    }
+  };
+
+  const handleCopyMaskedLinkOnly = async () => {
+    const shareLink = buildShareLink();
+    const label = `Ouvrir le dossier ${numero.trim() || projet.trim() || 'Mes JDT'}`;
+    const ok = await copyMaskedLinkHtml({
+      url: shareLink,
+      linkLabel: label,
+      plainTextFallback: shareLink,
+    });
+    if (ok) {
+      onNotify(
+        `Lien masqué « ${label} » copié (collez-le directement dans votre e-mail).`,
+        'success'
+      );
+    } else {
       onNotify('Copie automatique impossible sur ce navigateur.', 'error');
     }
   };
@@ -479,11 +544,12 @@ export function ChantierModal({
       generateDossierPinCode();
     const nomRemplacant = delegateName.trim();
     const subject = `Autorisation de rédaction JDT — ${titre} (Réf. ${refText})`;
-    const body = [
+    const headerLines = [
       nomRemplacant ? `Bonjour ${nomRemplacant},` : 'Bonjour,',
       '',
       `Je vous transfère l'autorisation de suivi et de rédaction du journal des travaux pour ce chantier uniquement (${refText}${projet.trim() ? ` — ${projet.trim()}` : ''}) :`,
-      `Lien d'accès au chantier : ${shareLink}`,
+    ];
+    const footerLines = [
       `Code d'accès (6 chiffres) : ${effectivePin}`,
       '',
       'Portée de votre autorisation :',
@@ -499,8 +565,17 @@ export function ChantierModal({
       preposeSurveillance.trim()
         ? `Bien à vous,\n${preposeSurveillance.trim()}`
         : 'Bien à vous,',
+    ];
+    const body = [
+      ...headerLines,
+      maskUrlInEmail
+        ? `Application : Mes JDT — INASEP (Dossier Réf. ${refText}) — [Collez ici le lien cliquable copié ou ouvrez votre application Mes JDT]`
+        : `Lien d'accès au chantier : ${shareLink}`,
+      ...footerLines,
     ].join('\n');
-    return { subject, body, shareLink, effectivePin };
+    const htmlBefore = headerLines.join('\n');
+    const htmlAfter = footerLines.join('\n');
+    return { subject, body, shareLink, effectivePin, htmlBefore, htmlAfter };
   };
 
   const handleSaveAndSendDelegateMail = async () => {
@@ -519,13 +594,23 @@ export function ChantierModal({
       const savedOk = await onSave(payload, { keepOpen: true });
       if (savedOk === false) return;
 
-      const { subject, body } = buildDelegateEmailContent(
-        payload.readerAccessCode
-      );
+      const { subject, body, shareLink, htmlBefore, htmlAfter } =
+        buildDelegateEmailContent(payload.readerAccessCode);
+      if (maskUrlInEmail) {
+        await copyMaskedLinkHtml({
+          url: shareLink,
+          linkLabel: 'Ouvrir le chantier dans Mes JDT',
+          plainTextFallback: `Objet : ${subject}\n\n${htmlBefore}\nOuvrir le chantier dans Mes JDT (${shareLink})\n${htmlAfter}`,
+          htmlBefore,
+          htmlAfter,
+        });
+      }
       const mailtoHref = `mailto:${encodeURIComponent(emails.join(','))}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
       window.location.href = mailtoHref;
       onNotify(
-        `Autorisation enregistrée et e-mail préparé pour ${emails.join(', ')}.`,
+        maskUrlInEmail
+          ? `Autorisation enregistrée, e-mail prêt et lien masqué copié pour ${emails.join(', ')}.`
+          : `Autorisation enregistrée et e-mail préparé pour ${emails.join(', ')}.`,
         'success'
       );
     } finally {
@@ -536,14 +621,28 @@ export function ChantierModal({
   const handleCopyDelegateEmailText = async () => {
     const payload = validateAndBuildChantier();
     if (!payload) return;
-    const { subject, body } = buildDelegateEmailContent(payload.readerAccessCode);
-    try {
-      await navigator.clipboard.writeText(`Objet : ${subject}\n\n${body}`);
+    const { subject, body, shareLink, htmlBefore, htmlAfter } =
+      buildDelegateEmailContent(payload.readerAccessCode);
+    const ok = maskUrlInEmail
+      ? await copyMaskedLinkHtml({
+          url: shareLink,
+          linkLabel: 'Ouvrir le chantier dans Mes JDT',
+          plainTextFallback: `Objet : ${subject}\n\n${body}`,
+          htmlBefore: `Objet : ${subject}\n\n${htmlBefore}`,
+          htmlAfter,
+        })
+      : await navigator.clipboard
+          .writeText(`Objet : ${subject}\n\n${body}`)
+          .then(() => true)
+          .catch(() => false);
+    if (ok) {
       onNotify(
-        'Message de transfert et lien copiés dans le presse-papiers.',
+        maskUrlInEmail
+          ? 'Message de transfert copié avec lien HTML masqué.'
+          : 'Message de transfert et lien copiés dans le presse-papiers.',
         'success'
       );
-    } catch {
+    } else {
       onNotify('Copie automatique impossible sur ce navigateur.', 'error');
     }
   };
@@ -796,7 +895,18 @@ export function ChantierModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
+                Ordre de commencer (début)
+              </label>
+              <input
+                type="date"
+                value={dateDebut}
+                onChange={(e) => setDateDebut(e.target.value)}
+                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 tabular-nums focus:outline-none focus:border-[#0a5b9c]"
+              />
+            </div>
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
                 Horaire début
@@ -1001,6 +1111,31 @@ export function ChantierModal({
               </div>
             )}
 
+            {(readerEmails.length > 0 || delegateEmails.length > 0) && (
+              <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={maskUrlInEmail}
+                    onChange={(e) => setMaskUrlInEmail(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-[#0a5b9c] focus:ring-[#0a5b9c]"
+                  />
+                  <EyeOff className="w-3.5 h-3.5 text-[#0a5b9c] shrink-0" />
+                  <span>
+                    Masquer l&apos;adresse brute dans l&apos;e-mail (copier lien HTML cliquable)
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyMaskedLinkOnly()}
+                  className="min-h-[32px] px-2.5 rounded-lg border border-[#0a5b9c]/30 bg-[#0a5b9c]/[0.05] hover:bg-[#0a5b9c]/10 text-[#0a5b9c] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  Copier lien masqué seul
+                </button>
+              </div>
+            )}
+
             {validEmailsCount > 0 && (
               <div className="pt-1 space-y-2.5">
                 <div className="rounded-xl border border-slate-200 bg-white p-3 text-[11px] text-slate-600 leading-relaxed whitespace-pre-line">
@@ -1029,7 +1164,9 @@ export function ChantierModal({
                     className="min-h-[42px] px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                   >
                     <Copy className="w-3.5 h-3.5" />
-                    Copier message &amp; lien
+                    {maskUrlInEmail
+                      ? 'Copier message (lien masqué)'
+                      : 'Copier message & lien'}
                   </button>
                 </div>
               </div>
@@ -1153,7 +1290,9 @@ export function ChantierModal({
                     className="min-h-[42px] px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                   >
                     <Copy className="w-3.5 h-3.5" />
-                    Copier transfert &amp; lien
+                    {maskUrlInEmail
+                      ? 'Copier transfert (lien masqué)'
+                      : 'Copier transfert & lien'}
                   </button>
                 </div>
               </div>

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { FIRESTORE_QUOTA_URL, isAdminEmail } from '../firebase';
 import type { AccessUserRecord, PreauthorizedEmail } from '../types';
+import { copyMaskedLinkHtml } from '../utils/clipboardHtml';
 import {
   deleteAccessUserAdmin,
   deletePreauthorizedAndDevicesAdmin,
@@ -201,11 +202,19 @@ export function AccessAdminView({ user, onNotify }: AccessAdminViewProps) {
 
   const handleCopyCredentials = async (item: PreauthorizedEmail) => {
     const appUrl = `${window.location.origin}${window.location.pathname}`;
-    const text = `Accès Journal des travaux INASEP\nLien : ${appUrl}\nE-mail : ${item.email}\nCode personnel : ${item.accessCode}`;
-    try {
-      await navigator.clipboard.writeText(text);
-      onNotify('E-mail, code et lien copiés.', 'success');
-    } catch {
+    const plain = `Accès Journal des travaux INASEP\nE-mail : ${item.email}\nCode personnel : ${item.accessCode}\nOuvrir Mes JDT (${appUrl})`;
+    const ok = await copyMaskedLinkHtml({
+      url: appUrl,
+      linkLabel: 'Ouvrir Mes JDT — Journal des travaux',
+      plainTextFallback: plain,
+      htmlBefore: `Accès Journal des travaux INASEP\nE-mail : ${item.email}\nCode personnel : ${item.accessCode}`,
+    });
+    if (ok) {
+      onNotify(
+        'E-mail, code et lien masqué copiés (prêt à coller dans un e-mail).',
+        'success'
+      );
+    } else {
       onNotify('Copie automatique impossible.', 'error');
     }
   };

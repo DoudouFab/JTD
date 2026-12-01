@@ -25,6 +25,9 @@ export interface ProjectControlerPosteRow {
 export interface ProjectControlerSave {
   nomProjet?: unknown;
   infosAdministratives?: ProjectControlerInfos;
+  delais?: {
+    os?: unknown;
+  };
   marche3P?: ProjectControlerPosteRow[];
   avenants?: ProjectControlerPosteRow[];
 }
@@ -38,6 +41,7 @@ export interface ProjectControlerImportResult {
   references: string;
   adresseChantier: string;
   preposeSurveillance: string;
+  dateDebut: string;
   postes: string[];
   filledCount: number;
   marchePostesCount: number;
@@ -183,6 +187,8 @@ export function parseProjectControlerData(
   const auteur = cleanSingleLine(infos.auteur);
   const references =
     explicitRefs || [mo, auteur].filter(Boolean).join(' · ');
+  const rawOs = cleanSingleLine(data.delais?.os);
+  const dateDebut = /^\d{4}-\d{2}-\d{2}$/.test(rawOs) ? rawOs : '';
 
   const rawMarche = Array.isArray(data.marche3P) ? data.marche3P : [];
   const leafRows = rawMarche.filter((row) => {
@@ -228,6 +234,7 @@ export function parseProjectControlerData(
     references,
     adresseChantier,
     preposeSurveillance,
+    dateDebut,
   ].filter(Boolean).length;
 
   return {
@@ -239,6 +246,7 @@ export function parseProjectControlerData(
     references,
     adresseChantier,
     preposeSurveillance,
+    dateDebut,
     postes,
     filledCount,
     marchePostesCount: marcheLines.length,

@@ -1,4 +1,5 @@
 import type { Chantier, ChantierJdtStatus, Journal, StandbyPeriod } from '../types';
+import { getBelgianWalloonHoliday } from './belgianHolidays';
 import { fmtDateFR, fmtDateJJMM, fmtDateJJMMAA, todayISO } from './dates';
 
 export interface ChantierJdtSummary {
@@ -28,15 +29,25 @@ export function isWeekendISO(iso: string): boolean {
   return day === 0 || day === 6;
 }
 
+export function getStandbyOrJcPeriodKindOnDate(
+  iso: string,
+  periods?: StandbyPeriod[]
+): 'standby' | 'jc' | null {
+  if (!iso || !periods?.length) return null;
+  for (const p of periods) {
+    if (!p.startDate || !p.endDate) continue;
+    if (iso >= p.startDate && iso <= p.endDate) {
+      return p.kind === 'jc' ? 'jc' : 'standby';
+    }
+  }
+  return null;
+}
+
 export function isDateInStandbyPeriods(
   iso: string,
   periods?: StandbyPeriod[]
 ): boolean {
-  if (!iso || !periods?.length) return false;
-  return periods.some((p) => {
-    if (!p.startDate || !p.endDate) return false;
-    return iso >= p.startDate && iso <= p.endDate;
-  });
+  return getStandbyOrJcPeriodKindOnDate(iso, periods) !== null;
 }
 
 export function formatStandbyLine(
@@ -73,14 +84,59 @@ export function formatPeriodRecapLine(
     : formatStandbyLine(startDate, endDate, note);
 }
 
-export function detectJournalPeriodKind(j: Journal): 'standby' | 'jc' | null {
-  if (j.specialType === 'standby' || j.specialType === 'jc') {
+export function detectJournalPeriodKind(
+  j: Journal
+): 'standby' | 'jc' | 'jf' | null {
+  if (
+    j.specialType === 'standby' ||
+    j.specialType === 'jc' ||
+    j.specialType === 'jf'
+  ) {
     return j.specialType;
   }
   const firstLine = (j.travaux?.[0] || '').trim();
   if (/^Chantier staté du /i.test(firstLine)) return 'standby';
   if (/^Congé Entreprise \((?:C|JC)\)/i.test(firstLine)) return 'jc';
+  if (/^Jour f[ée]ri[ée]/i.test(firstLine)) return 'jf';
   return null;
+}
+
+export function isJournalFilled(
+  j: Journal,
+  chantierEntrepriseNom = ''
+): boolean {
+  const hasLines = (arr?: string[]) =>
+    Boolean(arr?.some((line) => line && line.trim().length > 0));
+  if (
+    hasLines(j.travaux) ||
+    hasLines(j.materiel) ||
+    hasLines(j.materiaux) ||
+    hasLines(j.essais) ||
+    hasLines(j.evenements) ||
+    hasLines(j.decisions) ||
+    hasLines(j.visites) ||
+    hasLines(j.etatAtmo)
+  ) {
+    return true;
+  }
+  if (
+    j.tempMatin?.trim() ||
+    j.tempApresMidi?.trim() ||
+    j.sigEntrepreneur?.trim()
+  ) {
+    return true;
+  }
+  const ouvriers = j.ouvriers || [];
+  if (ouvriers.length > 1) return true;
+  const entrepriseLower = chantierEntrepriseNom.trim().toLowerCase();
+  return ouvriers.some((o) => {
+    const metier = (o.metier || '').trim();
+    const firme = (o.firme || '').trim();
+    const nbre = Number(o.nbre) || 0;
+    if (metier.length > 0 || nbre > 1) return true;
+    if (firme && firme.toLowerCase() !== entrepriseLower) return true;
+    return false;
+  });
 }
 
 export function formatJournalDateTabLabel(j: Journal): string {
@@ -99,7 +155,23 @@ export function formatJournalDateTabLabel(j: Journal): string {
     }
     return `C ${fmtDateJJMMAA(start)}`;
   }
+  if (kind === 'jf') {
+    return `JF ${fmtDateJJMMAA(j.date)}`;
+  }
   return fmtDateJJMMAA(j.date);
+}
+
+export function getEffectiveChantierStartDate(
+  chantier: Chantier,
+  journals: Journal[]
+): string {
+  const explicit = (chantier.dateDebut || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(explicit)) return explicit;
+  const dates = journals
+    .map((j) => (j.date || '').trim())
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .sort();
+  return dates[0] || '';
 }
 
 export function computeChantierJdtSummary(
@@ -136,20 +208,18 @@ export function computeChantierJdtSummary(
   const inProgressCount = sortedAsc.length - completedCount;
 
   let missingWorkdaysCount = 0;
-  if (effectiveStatus === 'active' && sortedAsc.length > 0) {
+  const startAnchor = getEffectiveChantierStartDate(chantier, sortedAsc);
+  if (effectiveStatus === 'active' && startAnchor && startAnchor <= today) {
     const existingDates = new Set(sortedAsc.map((j) => j.date).filter(Boolean));
-    const firstMissingStart = latestJournal?.date
-      ? addDaysISO(latestJournal.date, 1)
-      : today;
-
-    let cursor = firstMissingStart;
+    let cursor = startAnchor;
     let safety = 0;
-    while (cursor <= today && safety < 180) {
+    while (cursor <= today && safety < 366) {
       safety += 1;
       if (
         !isWeekendISO(cursor) &&
         !existingDates.has(cursor) &&
-        !isDateInStandbyPeriods(cursor, chantier.standbyPeriods)
+        !isDateInStandbyPeriods(cursor, chantier.standbyPeriods) &&
+        !getBelgianWalloonHoliday(cursor)
       ) {
         missingWorkdaysCount += 1;
       }
@@ -157,14 +227,19 @@ export function computeChantierJdtSummary(
     }
   }
 
+  const hasOpenJdt =
+    sortedAsc.length > 0 ||
+    effectiveStatus === 'standby' ||
+    Boolean((chantier.dateDebut || '').trim() && chantier.dateDebut! <= today);
+
   const remainingToValidateCount =
-    effectiveStatus === 'active' && sortedAsc.length > 0
+    effectiveStatus === 'active' && hasOpenJdt
       ? inProgressCount + missingWorkdaysCount
       : 0;
 
   return {
     effectiveStatus,
-    hasOpenJdt: sortedAsc.length > 0 || effectiveStatus === 'standby',
+    hasOpenJdt,
     journalCount: sortedAsc.length,
     completedCount,
     inProgressCount,

@@ -194,7 +194,7 @@ service cloud.firestore {
         'readerAccessCode', 'delegateEmails', 'delegateName', 'pseudo',
         'numero', 'projet', 'entrepriseNom', 'entrepriseAdresse',
         'references', 'adresseChantier', 'horaireDebut', 'horaireFin',
-        'preposeSurveillance', 'postes', 'journalIds',
+        'preposeSurveillance', 'postes', 'journalIds', 'dateDebut',
         'jdtStatus', 'standbySince', 'closedAt', 'standbyPeriods',
         'createdAt', 'updatedAt'
       ])
@@ -209,6 +209,7 @@ service cloud.firestore {
       && (!('delegateName' in data) || isStringBounded(data.delegateName, 150))
       && (!('pseudo' in data) || isStringBounded(data.pseudo, 80))
       && (!('journalIds' in data) || isStringListBounded(data.journalIds, 1000))
+      && (!('dateDebut' in data) || isStringBounded(data.dateDebut, 20))
       && (!('jdtStatus' in data) || data.jdtStatus in ['active', 'standby', 'archived'])
       && (!('standbySince' in data) || isStringBounded(data.standbySince, 20))
       && (!('closedAt' in data) || isStringBounded(data.closedAt, 20))
@@ -253,7 +254,7 @@ service cloud.firestore {
       && (!('authorName' in data) || isStringBounded(data.authorName, 120))
       && (!('preposeSurveillance' in data) || isStringBounded(data.preposeSurveillance, 150))
       && (!('status' in data) || data.status in ['in_progress', 'completed'])
-      && (!('specialType' in data) || data.specialType in ['', 'standby', 'jc'])
+      && (!('specialType' in data) || data.specialType in ['', 'standby', 'jc', 'jf'])
       && (!('periodStart' in data) || isStringBounded(data.periodStart, 20))
       && (!('periodEnd' in data) || isStringBounded(data.periodEnd, 20))
       && data.journalNum is number && data.journalNum >= 1 && data.journalNum <= 99999
@@ -779,7 +780,7 @@ service cloud.firestore {
               'readerIds', 'readerEmails', 'readerAccessCode', 'delegateEmails', 'delegateName',
               'journalIds', 'pseudo', 'numero', 'projet', 'entrepriseNom', 'entrepriseAdresse',
               'references', 'adresseChantier', 'horaireDebut', 'horaireFin',
-              'preposeSurveillance', 'postes', 'jdtStatus', 'standbySince', 'closedAt', 'standbyPeriods',
+              'preposeSurveillance', 'postes', 'dateDebut', 'jdtStatus', 'standbySince', 'closedAt', 'standbyPeriods',
               'createdAt', 'updatedAt'
             ])
             && incoming().diff(existing()).changedKeys().hasOnly([
@@ -787,7 +788,7 @@ service cloud.firestore {
               'readerIds', 'readerEmails', 'readerAccessCode', 'delegateEmails', 'delegateName',
               'journalIds', 'pseudo', 'numero', 'projet', 'entrepriseNom', 'entrepriseAdresse',
               'references', 'adresseChantier', 'horaireDebut', 'horaireFin',
-              'preposeSurveillance', 'postes', 'jdtStatus', 'standbySince', 'closedAt', 'standbyPeriods',
+              'preposeSurveillance', 'postes', 'dateDebut', 'jdtStatus', 'standbySince', 'closedAt', 'standbyPeriods',
               'createdAt', 'updatedAt'
             ]))
           || (hasActiveShare(chantierId)

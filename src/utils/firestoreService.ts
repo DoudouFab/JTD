@@ -908,6 +908,7 @@ function sanitizeChantierPayload(
       ? generateDossierPinCode()
       : '');
   const pseudo = clampStr(ch.pseudo || '', 80);
+  const dateDebut = clampStr(ch.dateDebut || '', 20);
   const jdtStatus = normalizeChantierJdtStatus(ch.jdtStatus);
   const standbySince = clampStr(ch.standbySince || '', 20);
   const closedAt = clampStr(ch.closedAt || '', 20);
@@ -939,6 +940,7 @@ function sanitizeChantierPayload(
     horaireFin: clampStr(ch.horaireFin || '16:30', 20),
     preposeSurveillance: clampStr(ch.preposeSurveillance, 150),
     postes: clampStrList(ch.postes, 2000, 350),
+    dateDebut,
     jdtStatus,
     standbySince,
     closedAt,
@@ -979,8 +981,10 @@ function sanitizeJournalPayload(
 
   const status: JournalStatus =
     j.status === 'completed' ? 'completed' : 'in_progress';
-  const specialType: 'standby' | 'jc' | '' =
-    j.specialType === 'standby' || j.specialType === 'jc' ? j.specialType : '';
+  const specialType: 'standby' | 'jc' | 'jf' | '' =
+    j.specialType === 'standby' || j.specialType === 'jc' || j.specialType === 'jf'
+      ? j.specialType
+      : '';
 
   return {
     id: sanitizeDocId(j.id),
@@ -1310,6 +1314,7 @@ const ALLOWED_CHANTIER_KEYS = new Set([
   'preposeSurveillance',
   'postes',
   'journalIds',
+  'dateDebut',
   'jdtStatus',
   'standbySince',
   'closedAt',
@@ -1362,6 +1367,12 @@ function serverChantierNeedsSchemaCleanup(
     return true;
   }
   if (raw.journalIds !== undefined && !isBoundedStringArray(raw.journalIds, 1000)) return true;
+  if (
+    raw.dateDebut !== undefined &&
+    (typeof raw.dateDebut !== 'string' || raw.dateDebut.length > 20)
+  ) {
+    return true;
+  }
   if (
     raw.jdtStatus !== undefined &&
     raw.jdtStatus !== 'active' &&
@@ -1430,6 +1441,7 @@ export async function saveChantierCloud(
 
   try {
     const pseudo = clampStr(chantier.pseudo || '', 80);
+    const dateDebut = clampStr(chantier.dateDebut || '', 20);
     const jdtStatus = normalizeChantierJdtStatus(chantier.jdtStatus);
     const standbySince = clampStr(chantier.standbySince || '', 20);
     const closedAt = clampStr(chantier.closedAt || '', 20);
@@ -1456,6 +1468,7 @@ export async function saveChantierCloud(
           delegateName,
           readerAccessCode,
           pseudo,
+          dateDebut,
           jdtStatus,
           standbySince,
           closedAt,
@@ -1478,6 +1491,7 @@ export async function saveChantierCloud(
         delegateName,
         readerAccessCode,
         pseudo,
+        dateDebut,
         jdtStatus,
         standbySince,
         closedAt,
@@ -1518,6 +1532,7 @@ export async function saveChantierCloud(
           delegateName,
           readerAccessCode,
           pseudo,
+          dateDebut,
           jdtStatus,
           standbySince,
           closedAt,
@@ -1542,6 +1557,7 @@ export async function saveChantierCloud(
         delegateName,
         readerAccessCode,
         pseudo,
+        dateDebut,
         jdtStatus,
         standbySince,
         closedAt,
@@ -1576,6 +1592,7 @@ export async function saveChantierCloud(
       horaireFin: clampStr(chantier.horaireFin || '16:30', 20),
       preposeSurveillance: clampStr(chantier.preposeSurveillance, 150),
       postes: clampStrList(chantier.postes, 2000, 350),
+      dateDebut,
       jdtStatus,
       standbySince,
       closedAt,
@@ -1635,6 +1652,7 @@ export async function saveChantierCloud(
         delegateName,
         readerAccessCode,
         pseudo,
+        dateDebut,
         jdtStatus,
         standbySince,
         closedAt,
@@ -1881,7 +1899,8 @@ function serverJournalNeedsSchemaCleanup(
     raw.specialType !== undefined &&
     raw.specialType !== '' &&
     raw.specialType !== 'standby' &&
-    raw.specialType !== 'jc'
+    raw.specialType !== 'jc' &&
+    raw.specialType !== 'jf'
   ) {
     return true;
   }
@@ -2074,8 +2093,10 @@ export async function saveJournalCloud(
 
     const status: JournalStatus =
       journal.status === 'completed' ? 'completed' : 'in_progress';
-    const specialType: 'standby' | 'jc' | '' =
-      journal.specialType === 'standby' || journal.specialType === 'jc'
+    const specialType: 'standby' | 'jc' | 'jf' | '' =
+      journal.specialType === 'standby' ||
+      journal.specialType === 'jc' ||
+      journal.specialType === 'jf'
         ? journal.specialType
         : '';
 
