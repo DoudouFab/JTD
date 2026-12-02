@@ -140,13 +140,43 @@ function extractFirestoreDiagTag(rawMessage: string): string {
   if (!rawMessage.startsWith('{')) return '';
   try {
     const parsed = JSON.parse(rawMessage) as {
+      error?: string;
       operationType?: string;
       path?: string | null;
+      authInfo?: { userId?: string | null };
     };
     const op = parsed.operationType ? String(parsed.operationType) : '';
     const path = parsed.path ? String(parsed.path) : '';
-    if (!op && !path) return '';
-    return ` [${[op, path].filter(Boolean).join(' · ')}]`;
+    const details: string[] = [];
+    if (op) details.push(op);
+    if (path) details.push(path);
+    const errText = parsed.error ? String(parsed.error) : '';
+    const diagMarker = errText.indexOf('| diag=');
+    if (diagMarker !== -1) {
+      try {
+        const diagObj = JSON.parse(errText.slice(diagMarker + 7).trim()) as {
+          mode?: string;
+          stage?: string;
+          parentServerExists?: boolean | null;
+          chantierOwnerId?: string;
+          uid?: string;
+        };
+        if (diagObj.stage) details.push(String(diagObj.stage));
+        else if (diagObj.mode) details.push(String(diagObj.mode));
+        if (diagObj.parentServerExists === false) details.push('parent=false');
+        if (
+          diagObj.chantierOwnerId &&
+          diagObj.uid &&
+          diagObj.chantierOwnerId !== diagObj.uid
+        ) {
+          details.push('owner≠uid');
+        }
+      } catch {
+        // ignore invalid diag json
+      }
+    }
+    if (!details.length) return '';
+    return ` [${details.join(' · ')}]`;
   } catch {
     return '';
   }
@@ -931,6 +961,15 @@ export default function App() {
         console.error('ensureDailyJournalsUpToToday error:', err);
         // Allow retry if generation failed partway
         autoGenCheckedRef.current.delete(checkKey);
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          notify(
+            formatActionError(
+              err,
+              'Erreur lors de la génération automatique des journaux.'
+            ),
+            'error'
+          );
+        }
         return existingList;
       } finally {
         autoGenBusyRef.current = false;
@@ -1206,15 +1245,12 @@ export default function App() {
       const latestPrev =
         working.length > 0 ? working[working.length - 1] : null;
 
-      const today = todayISO();
       const rawLower = (baseChantier.dateDebut || delaisSync.os || '').trim();
       const lowerBound = /^\d{4}-\d{2}-\d{2}$/.test(rawLower) ? rawLower : '';
       const rawClosed = (baseChantier.closedAt || '').trim();
       const closedBound = /^\d{4}-\d{2}-\d{2}$/.test(rawClosed)
         ? rawClosed
         : '';
-      const creationUpper =
-        closedBound && closedBound < today ? closedBound : today;
 
       // 1. Merge Staté periods (arrets) into standbyPeriods
       const nextPeriods = [...(baseChantier.standbyPeriods || [])];
@@ -1448,7 +1484,7 @@ export default function App() {
               'update'
             );
           }
-        } else if (arret.startDate <= creationUpper) {
+        } else {
           queueEntry(
             buildSpecialDraft(
               arret.startDate,
@@ -1535,8 +1571,7 @@ export default function App() {
               existingUnsigned.travaux,
               typeLine
             );
-            const nextSpecialType =
-              existingUnsigned.specialType || targetSpecialType;
+            const nextSpecialType = targetSpecialType;
             if (prep.changed || nextSpecialType !== existingUnsigned.specialType) {
               queueEntry(
                 {
@@ -1548,7 +1583,7 @@ export default function App() {
               );
             }
           }
-        } else if (!isWeekendISO(iso) && iso <= creationUpper) {
+        } else if (!isWeekendISO(iso)) {
           queueEntry(
             buildSpecialDraft(iso, targetSpecialType, [typeLine]),
             'create'
@@ -1748,7 +1783,7 @@ export default function App() {
         emptyOuvriers?: boolean;
         travaux?: string[];
         status?: 'in_progress' | 'completed';
-        specialType?: 'standby' | 'jc' | 'jf' | '';
+        specialType?: 'standby' | 'jc' | 'jf' | 'intemperie' | '';
         periodStart?: string;
         periodEnd?: string;
       }

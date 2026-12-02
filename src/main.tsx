@@ -4,7 +4,31 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
-registerSW({ immediate: true });
+if (import.meta.env.PROD) {
+  registerSW({ immediate: true });
+} else if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker
+    .getRegistrations()
+    .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+    .catch(() => {});
+  if ('caches' in window) {
+    void caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter(
+              (k) =>
+                k.includes('workbox') ||
+                k.includes('vite-pwa') ||
+                k.includes('precache')
+            )
+            .map((k) => caches.delete(k))
+        )
+      )
+      .catch(() => {});
+  }
+}
 
 interface ErrorBoundaryState {
   error: Error | null;

@@ -522,7 +522,7 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidId(userId) && (isAdmin() || userId == request.auth.uid);
       allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
 
-      allow create: if isVerifiedActive()
+      allow create: if isVerifiedUser()
         && isValidId(userId)
         && isValidUserPublic(incoming())
         && incoming().uid == userId
@@ -533,7 +533,7 @@ service cloud.firestore {
           || (userId == request.auth.uid && incoming().role == 'user' && incoming().active == true)
         );
 
-      allow update: if isVerifiedActive()
+      allow update: if isVerifiedUser()
         && isValidId(userId)
         && isValidUserPublic(incoming())
         && incoming().uid == existing().uid
@@ -728,6 +728,177 @@ service cloud.firestore {
         && sig.verificationId.size() >= 4;
     }
 
+    function isParentChantierOwner(parentData) {
+      return isVerifiedActive()
+        && (
+          ('ownerId' in parentData && parentData.ownerId == request.auth.uid)
+          || (!('ownerId' in parentData) && isAdmin())
+        );
+    }
+
+    function canReadJournalWithParent(chantierId, parentData) {
+      return isParentChantierOwner(parentData)
+        || (isVerifiedEmail() && isEmailInDelegateList(parentData))
+        || (isVerifiedEmail() && isEmailInChantierList(parentData))
+        || hasActiveShare(chantierId);
+    }
+
+    function canCreateJournalWithParent(chantierId, journalId, parentData) {
+      return isValidJournal(incoming())
+        && incoming().keys().hasAll([
+          'chantierReaderIds', 'authorId', 'authorName', 'status',
+          'tempMatin', 'tempApresMidi', 'sigEntrepreneur',
+          'signatureControleur', 'signatureLecteur', 'createdAt'
+        ])
+        && incoming().id == journalId
+        && incoming().chantierId == chantierId
+        && incoming().authorId == request.auth.uid
+        && incoming().signatureControleur == null
+        && incoming().signatureLecteur == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isParentChantierOwner(parentData)
+          || (isVerifiedEmail() && isEmailInDelegateList(parentData))
+        )
+        && (
+          ('ownerId' in parentData && incoming().chantierOwnerId == parentData.ownerId)
+          || (!('ownerId' in parentData) && incoming().chantierOwnerId == request.auth.uid)
+        )
+        && (
+          ('readerIds' in parentData && incoming().chantierReaderIds == parentData.readerIds)
+          || (!('readerIds' in parentData) && incoming().chantierReaderIds.size() == 0)
+        );
+    }
+
+    function isCancellingSpecialJournal() {
+      return incoming().specialType == ''
+        && incoming().status == 'in_progress'
+        && (
+          (('specialType' in existing()) && existing().specialType in ['jf', 'jc', 'intemperie', 'standby'])
+          || (existing().travaux is list && existing().travaux.size() > 0 && existing().travaux[0] is string
+              && existing().travaux[0].matches('^(Jour f[ée]ri[ée]|Cong[ée] Entreprise|Intemp[ée]rie|Chantier stat[ée]).*'))
+        );
+    }
+
+    function hasOnlyFullJournalEditKeys() {
+      return incoming().diff(existing()).addedKeys().hasOnly([
+          'id', 'chantierId', 'chantierOwnerId',
+          'status', 'specialType', 'periodStart', 'periodEnd', 'journalNum', 'date', 'horaireDebut', 'horaireFin',
+          'tempMatin', 'tempApresMidi', 'etatAtmo', 'ouvriers',
+          'travaux', 'materiel', 'materiaux', 'essais', 'evenements',
+          'decisions', 'visites', 'sigEntrepreneur', 'preposeSurveillance',
+          'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails',
+          'authorId', 'authorName', 'signatureControleur', 'signatureLecteur', 'createdAt',
+          'updatedAt'
+        ])
+        && incoming().diff(existing()).changedKeys().hasOnly([
+          'id', 'chantierId', 'chantierOwnerId',
+          'status', 'specialType', 'periodStart', 'periodEnd', 'journalNum', 'date', 'horaireDebut', 'horaireFin',
+          'tempMatin', 'tempApresMidi', 'etatAtmo', 'ouvriers',
+          'travaux', 'materiel', 'materiaux', 'essais', 'evenements',
+          'decisions', 'visites', 'sigEntrepreneur', 'preposeSurveillance',
+          'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails',
+          'authorId', 'authorName', 'signatureControleur', 'signatureLecteur', 'createdAt',
+          'updatedAt'
+        ]);
+    }
+
+    function canUpdateJournalWithParent(chantierId, journalId, parentData) {
+      return isValidJournal(incoming())
+        && incoming().id == journalId
+        && incoming().chantierId == chantierId
+        && (
+          ('ownerId' in parentData && incoming().chantierOwnerId == parentData.ownerId)
+          || (('chantierOwnerId' in existing()) && isValidId(existing().chantierOwnerId) && incoming().chantierOwnerId == existing().chantierOwnerId)
+        )
+        && (
+          !('authorId' in existing())
+          || !isValidId(existing().authorId)
+          || incoming().authorId == existing().authorId
+          || (isVerifiedEmail()
+              && isEmailInDelegateList(parentData)
+              && (!('status' in existing()) || existing().status != 'completed' || isCancellingSpecialJournal())
+              && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
+              && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
+              && incoming().authorId == request.auth.uid)
+        )
+        && (
+          (('createdAt' in existing()) && (existing().createdAt is timestamp) && incoming().createdAt == existing().createdAt)
+          || ((!('createdAt' in existing()) || !(existing().createdAt is timestamp)) && incoming().createdAt == request.time)
+        )
+        && incoming().updatedAt == request.time
+        && (
+          (isParentChantierOwner(parentData)
+            && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
+            && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
+            && (!('signatureControleur' in incoming()) || incoming().signatureControleur == null)
+            && (!('signatureLecteur' in incoming()) || incoming().signatureLecteur == null)
+            && hasOnlyFullJournalEditKeys())
+          || (isParentChantierOwner(parentData)
+              && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
+              && incoming().signatureControleur != null
+              && incoming().signatureControleur.signerUid == request.auth.uid
+              && incoming().status == 'completed'
+              && (
+                ('signatureLecteur' in existing()
+                  && isSignedRecordPresent(existing().signatureLecteur)
+                  && incoming().signatureLecteur == existing().signatureLecteur
+                  && incoming().diff(existing()).affectedKeys().hasOnly([
+                    'signatureControleur', 'status',
+                    'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails',
+                    'authorId', 'authorName', 'createdAt', 'updatedAt'
+                  ]))
+                || ((!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
+                    && (!('signatureLecteur' in incoming()) || incoming().signatureLecteur == null)
+                    && hasOnlyFullJournalEditKeys())
+              ))
+          || (isVerifiedEmail()
+              && isEmailInDelegateList(parentData)
+              && (!('status' in existing()) || existing().status != 'completed' || isCancellingSpecialJournal())
+              && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
+              && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
+              && (!('signatureControleur' in incoming()) || incoming().signatureControleur == null)
+              && (!('signatureLecteur' in incoming()) || incoming().signatureLecteur == null)
+              && hasOnlyFullJournalEditKeys())
+          || (isVerifiedEmail()
+              && isEmailInDelegateList(parentData)
+              && 'status' in existing()
+              && existing().status == 'completed'
+              && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
+              && incoming().signatureControleur != null
+              && incoming().signatureControleur.signerUid == request.auth.uid
+              && incoming().status == 'completed'
+              && (
+                ('signatureLecteur' in existing()
+                  && isSignedRecordPresent(existing().signatureLecteur)
+                  && incoming().signatureLecteur == existing().signatureLecteur
+                  && incoming().diff(existing()).affectedKeys().hasOnly([
+                    'signatureControleur', 'preposeSurveillance', 'updatedAt'
+                  ]))
+                || ((!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
+                    && (!('signatureLecteur' in incoming()) || incoming().signatureLecteur == null)
+                    && incoming().diff(existing()).affectedKeys().hasOnly([
+                      'signatureControleur', 'preposeSurveillance', 'updatedAt'
+                    ]))
+              ))
+          || (((isVerifiedEmail() && isEmailInChantierList(parentData)) || hasActiveShare(chantierId))
+              && 'status' in existing()
+              && existing().status == 'completed'
+              && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
+              && incoming().signatureLecteur != null
+              && incoming().signatureLecteur.signerUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['signatureLecteur', 'updatedAt']))
+          || (isParentChantierOwner(parentData)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails', 'updatedAt']))
+          || (hasActiveShare(chantierId)
+              && (!('chantierReaderIds' in existing()) || incoming().chantierReaderIds.hasAll(existing().chantierReaderIds))
+              && (!('chantierReaderIds' in existing()) || incoming().chantierReaderIds.size() <= existing().chantierReaderIds.size() + 1)
+              && request.auth.uid in incoming().chantierReaderIds
+              && incoming().diff(existing()).affectedKeys().hasOnly(['chantierReaderIds', 'updatedAt']))
+        );
+    }
+
     // -------------------------------------------------------------------------
     // 5. Private Chantiers & Daily Journals
     // -------------------------------------------------------------------------
@@ -810,13 +981,10 @@ service cloud.firestore {
         allow get: if isVerifiedUser()
           && isValidId(chantierId)
           && isValidId(journalId)
-          && (
-            (isVerifiedActive()
-              && 'ownerId' in get(/databases/$(database)/documents/chantiers/$(chantierId)).data
-              && get(/databases/$(database)/documents/chantiers/$(chantierId)).data.ownerId == request.auth.uid)
-            || hasActiveShare(chantierId)
-            || isEmailReaderOfChantier(chantierId)
-            || isDelegateOfChantier(chantierId)
+          && exists(/databases/$(database)/documents/chantiers/$(chantierId))
+          && canReadJournalWithParent(
+            chantierId,
+            get(/databases/$(database)/documents/chantiers/$(chantierId)).data
           );
 
         allow list: if isVerifiedUser()
@@ -828,228 +996,30 @@ service cloud.firestore {
         allow create: if isVerifiedUser()
           && isValidId(chantierId)
           && isValidId(journalId)
-          && isValidJournal(incoming())
-          && incoming().keys().hasAll([
-            'chantierReaderIds', 'authorId', 'authorName', 'status',
-            'tempMatin', 'tempApresMidi', 'sigEntrepreneur',
-            'signatureControleur', 'signatureLecteur', 'createdAt'
-          ])
-          && incoming().id == journalId
-          && incoming().chantierId == chantierId
-          && incoming().authorId == request.auth.uid
-          && incoming().signatureControleur == null
-          && incoming().signatureLecteur == null
-          && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time
           && exists(/databases/$(database)/documents/chantiers/$(chantierId))
-          && (
-            (isVerifiedActive()
-              && 'ownerId' in get(/databases/$(database)/documents/chantiers/$(chantierId)).data
-              && get(/databases/$(database)/documents/chantiers/$(chantierId)).data.ownerId == request.auth.uid)
-            || isDelegateOfChantier(chantierId)
-          )
-          && (
-            ('ownerId' in get(/databases/$(database)/documents/chantiers/$(chantierId)).data
-              && incoming().chantierOwnerId == get(/databases/$(database)/documents/chantiers/$(chantierId)).data.ownerId)
-            || (!('ownerId' in get(/databases/$(database)/documents/chantiers/$(chantierId)).data)
-                && incoming().chantierOwnerId == request.auth.uid)
-          )
-          && (
-            ('readerIds' in get(/databases/$(database)/documents/chantiers/$(chantierId)).data
-              && incoming().chantierReaderIds == get(/databases/$(database)/documents/chantiers/$(chantierId)).data.readerIds)
-            || (!('readerIds' in get(/databases/$(database)/documents/chantiers/$(chantierId)).data)
-                && incoming().chantierReaderIds.size() == 0)
+          && canCreateJournalWithParent(
+            chantierId,
+            journalId,
+            get(/databases/$(database)/documents/chantiers/$(chantierId)).data
           );
 
         allow update: if isVerifiedUser()
           && isValidId(chantierId)
           && isValidId(journalId)
-          && isValidJournal(incoming())
-          && incoming().id == journalId
-          && incoming().chantierId == chantierId
-          && (
-            ('ownerId' in get(/databases/$(database)/documents/chantiers/$(chantierId)).data
-              && incoming().chantierOwnerId == get(/databases/$(database)/documents/chantiers/$(chantierId)).data.ownerId)
-            || (('chantierOwnerId' in existing()) && isValidId(existing().chantierOwnerId) && incoming().chantierOwnerId == existing().chantierOwnerId)
-          )
-          && (
-            !('authorId' in existing())
-            || !isValidId(existing().authorId)
-            || incoming().authorId == existing().authorId
-            || (isDelegateOfChantier(chantierId)
-                && (
-                  (!('status' in existing()) || existing().status != 'completed')
-                  || (incoming().specialType == ''
-                      && incoming().status == 'in_progress'
-                      && (
-                        (('specialType' in existing()) && existing().specialType in ['jf', 'jc', 'intemperie', 'standby'])
-                        || (existing().travaux is list && existing().travaux.size() > 0 && existing().travaux[0] is string
-                            && existing().travaux[0].matches('^(Jour f[ée]ri[ée]|Cong[ée] Entreprise|Intemp[ée]rie|Chantier stat[ée]).*'))
-                      ))
-                )
-                && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
-                && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
-                && incoming().authorId == request.auth.uid)
-          )
-          && (
-            (('createdAt' in existing()) && (existing().createdAt is timestamp) && incoming().createdAt == existing().createdAt)
-            || ((!('createdAt' in existing()) || !(existing().createdAt is timestamp)) && incoming().createdAt == request.time)
-          )
-          && incoming().updatedAt == request.time
-          && (
-            (isVerifiedActive()
-              && (
-                (('chantierOwnerId' in existing()) && existing().chantierOwnerId == request.auth.uid)
-                || ('ownerId' in get(/databases/$(database)/documents/chantiers/$(chantierId)).data
-                    && get(/databases/$(database)/documents/chantiers/$(chantierId)).data.ownerId == request.auth.uid)
-              )
-              && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
-              && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
-              && (!('signatureControleur' in incoming()) || incoming().signatureControleur == null)
-              && (!('signatureLecteur' in incoming()) || incoming().signatureLecteur == null)
-              && incoming().diff(existing()).addedKeys().hasOnly([
-                'id', 'chantierId', 'chantierOwnerId',
-                'status', 'specialType', 'periodStart', 'periodEnd', 'journalNum', 'date', 'horaireDebut', 'horaireFin',
-                'tempMatin', 'tempApresMidi', 'etatAtmo', 'ouvriers',
-                'travaux', 'materiel', 'materiaux', 'essais', 'evenements',
-                'decisions', 'visites', 'sigEntrepreneur', 'preposeSurveillance',
-                'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails',
-                'authorId', 'authorName', 'signatureControleur', 'signatureLecteur', 'createdAt',
-                'updatedAt'
-              ])
-              && incoming().diff(existing()).changedKeys().hasOnly([
-                'id', 'chantierId', 'chantierOwnerId',
-                'status', 'specialType', 'periodStart', 'periodEnd', 'journalNum', 'date', 'horaireDebut', 'horaireFin',
-                'tempMatin', 'tempApresMidi', 'etatAtmo', 'ouvriers',
-                'travaux', 'materiel', 'materiaux', 'essais', 'evenements',
-                'decisions', 'visites', 'sigEntrepreneur', 'preposeSurveillance',
-                'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails',
-                'authorId', 'authorName', 'signatureControleur', 'signatureLecteur', 'createdAt',
-                'updatedAt'
-              ]))
-            || (isVerifiedActive()
-                && (
-                  (('chantierOwnerId' in existing()) && existing().chantierOwnerId == request.auth.uid)
-                  || ('ownerId' in get(/databases/$(database)/documents/chantiers/$(chantierId)).data
-                      && get(/databases/$(database)/documents/chantiers/$(chantierId)).data.ownerId == request.auth.uid)
-                )
-                && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
-                && incoming().signatureControleur != null
-                && incoming().signatureControleur.signerUid == request.auth.uid
-                && incoming().status == 'completed'
-                && (
-                  ('signatureLecteur' in existing()
-                    && isSignedRecordPresent(existing().signatureLecteur)
-                    && incoming().signatureLecteur == existing().signatureLecteur
-                    && incoming().diff(existing()).affectedKeys().hasOnly([
-                      'signatureControleur', 'status',
-                      'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails',
-                      'authorId', 'authorName', 'createdAt', 'updatedAt'
-                    ]))
-                  || ((!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
-                      && (!('signatureLecteur' in incoming()) || incoming().signatureLecteur == null)
-                      && incoming().diff(existing()).addedKeys().hasOnly([
-                        'id', 'chantierId', 'chantierOwnerId',
-                        'status', 'specialType', 'periodStart', 'periodEnd', 'journalNum', 'date', 'horaireDebut', 'horaireFin',
-                        'tempMatin', 'tempApresMidi', 'etatAtmo', 'ouvriers',
-                        'travaux', 'materiel', 'materiaux', 'essais', 'evenements',
-                        'decisions', 'visites', 'sigEntrepreneur', 'preposeSurveillance',
-                        'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails',
-                        'authorId', 'authorName', 'signatureControleur', 'signatureLecteur', 'createdAt',
-                        'updatedAt'
-                      ])
-                      && incoming().diff(existing()).changedKeys().hasOnly([
-                        'id', 'chantierId', 'chantierOwnerId',
-                        'status', 'specialType', 'periodStart', 'periodEnd', 'journalNum', 'date', 'horaireDebut', 'horaireFin',
-                        'tempMatin', 'tempApresMidi', 'etatAtmo', 'ouvriers',
-                        'travaux', 'materiel', 'materiaux', 'essais', 'evenements',
-                        'decisions', 'visites', 'sigEntrepreneur', 'preposeSurveillance',
-                        'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails',
-                        'authorId', 'authorName', 'signatureControleur', 'signatureLecteur', 'createdAt',
-                        'updatedAt'
-                      ]))
-                ))
-            || (isDelegateOfChantier(chantierId)
-                && (
-                  (!('status' in existing()) || existing().status != 'completed')
-                  || (incoming().specialType == ''
-                      && incoming().status == 'in_progress'
-                      && (
-                        (('specialType' in existing()) && existing().specialType in ['jf', 'jc', 'intemperie', 'standby'])
-                        || (existing().travaux is list && existing().travaux.size() > 0 && existing().travaux[0] is string
-                            && existing().travaux[0].matches('^(Jour f[ée]ri[ée]|Cong[ée] Entreprise|Intemp[ée]rie|Chantier stat[ée]).*'))
-                      ))
-                )
-                && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
-                && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
-                && (!('signatureControleur' in incoming()) || incoming().signatureControleur == null)
-                && (!('signatureLecteur' in incoming()) || incoming().signatureLecteur == null)
-                && incoming().diff(existing()).addedKeys().hasOnly([
-                  'id', 'chantierId', 'chantierOwnerId',
-                  'status', 'specialType', 'periodStart', 'periodEnd', 'journalNum', 'date', 'horaireDebut', 'horaireFin',
-                  'tempMatin', 'tempApresMidi', 'etatAtmo', 'ouvriers',
-                  'travaux', 'materiel', 'materiaux', 'essais', 'evenements',
-                  'decisions', 'visites', 'sigEntrepreneur', 'preposeSurveillance',
-                  'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails',
-                  'authorId', 'authorName', 'signatureControleur', 'signatureLecteur', 'createdAt',
-                  'updatedAt'
-                ])
-                && incoming().diff(existing()).changedKeys().hasOnly([
-                  'id', 'chantierId', 'chantierOwnerId',
-                  'status', 'specialType', 'periodStart', 'periodEnd', 'journalNum', 'date', 'horaireDebut', 'horaireFin',
-                  'tempMatin', 'tempApresMidi', 'etatAtmo', 'ouvriers',
-                  'travaux', 'materiel', 'materiaux', 'essais', 'evenements',
-                  'decisions', 'visites', 'sigEntrepreneur', 'preposeSurveillance',
-                  'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails',
-                  'authorId', 'authorName', 'signatureControleur', 'signatureLecteur', 'createdAt',
-                  'updatedAt'
-                ]))
-            || (isDelegateOfChantier(chantierId)
-                && 'status' in existing()
-                && existing().status == 'completed'
-                && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
-                && incoming().signatureControleur != null
-                && incoming().signatureControleur.signerUid == request.auth.uid
-                && incoming().status == 'completed'
-                && (
-                  ('signatureLecteur' in existing()
-                    && isSignedRecordPresent(existing().signatureLecteur)
-                    && incoming().signatureLecteur == existing().signatureLecteur
-                    && incoming().diff(existing()).affectedKeys().hasOnly([
-                      'signatureControleur', 'preposeSurveillance', 'updatedAt'
-                    ]))
-                  || ((!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
-                      && (!('signatureLecteur' in incoming()) || incoming().signatureLecteur == null)
-                      && incoming().diff(existing()).affectedKeys().hasOnly([
-                        'signatureControleur', 'preposeSurveillance', 'updatedAt'
-                      ]))
-                ))
-            || ((isEmailReaderOfChantier(chantierId) || hasActiveShare(chantierId))
-                && 'status' in existing()
-                && existing().status == 'completed'
-                && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
-                && incoming().signatureLecteur != null
-                && incoming().signatureLecteur.signerUid == request.auth.uid
-                && incoming().diff(existing()).affectedKeys().hasOnly(['signatureLecteur', 'updatedAt']))
-            || (isVerifiedActive()
-                && (
-                  (('chantierOwnerId' in existing()) && existing().chantierOwnerId == request.auth.uid)
-                  || ('ownerId' in get(/databases/$(database)/documents/chantiers/$(chantierId)).data
-                      && get(/databases/$(database)/documents/chantiers/$(chantierId)).data.ownerId == request.auth.uid)
-                )
-                && incoming().diff(existing()).affectedKeys().hasOnly(['chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails', 'updatedAt']))
-            || (hasActiveShare(chantierId)
-                && (!('chantierReaderIds' in existing()) || incoming().chantierReaderIds.hasAll(existing().chantierReaderIds))
-                && (!('chantierReaderIds' in existing()) || incoming().chantierReaderIds.size() <= existing().chantierReaderIds.size() + 1)
-                && request.auth.uid in incoming().chantierReaderIds
-                && incoming().diff(existing()).affectedKeys().hasOnly(['chantierReaderIds', 'updatedAt']))
+          && exists(/databases/$(database)/documents/chantiers/$(chantierId))
+          && canUpdateJournalWithParent(
+            chantierId,
+            journalId,
+            get(/databases/$(database)/documents/chantiers/$(chantierId)).data
           );
 
         allow delete: if isVerifiedActive()
           && isValidId(chantierId)
           && isValidId(journalId)
-          && 'ownerId' in get(/databases/$(database)/documents/chantiers/$(chantierId)).data
-          && get(/databases/$(database)/documents/chantiers/$(chantierId)).data.ownerId == request.auth.uid;
+          && exists(/databases/$(database)/documents/chantiers/$(chantierId))
+          && isParentChantierOwner(
+            get(/databases/$(database)/documents/chantiers/$(chantierId)).data
+          );
       }
     }
   }

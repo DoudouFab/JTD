@@ -91,7 +91,7 @@
         "visibility": { "type": "string", "enum": ["private"] },
         "readerIds": { "type": "array" },
         "readerEmails": { "type": "array" },
-        "readerAccessCode": { "type": "string", "maxLength": 16, "pattern": "^[0-9]{6}$" },
+        "readerAccessCode": { "type": "string", "maxLength": 16, "pattern": "^$|^[0-9]{6}$" },
         "delegateEmails": { "type": "array" },
         "delegateName": { "type": "string", "maxLength": 150 },
         "pseudo": { "type": "string", "maxLength": 80 },

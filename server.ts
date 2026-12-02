@@ -914,6 +914,42 @@ async function createServer(): Promise<void> {
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    const devKillSwScript = `/* Dev SW kill-switch */
+self.addEventListener('install', function () {
+  self.skipWaiting();
+});
+self.addEventListener('activate', function (event) {
+  event.waitUntil((async function () {
+    try {
+      var keys = await caches.keys();
+      await Promise.all(keys.map(function (k) { return caches.delete(k); }));
+    } catch (_) {}
+    try {
+      await self.registration.unregister();
+    } catch (_) {}
+    try {
+      var clientsList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (var i = 0; i < clientsList.length; i++) {
+        var client = clientsList[i];
+        if (client && 'navigate' in client) {
+          client.navigate(client.url).catch(function () {});
+        }
+      }
+    } catch (_) {}
+  })());
+});
+`;
+    app.get(['/sw.js', '/dev-sw.js'], (_req: Request, res: Response) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+      res.send(devKillSwScript);
+    });
+    app.get(/^\/workbox-.*\.js$/, (_req: Request, res: Response) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+      res.send('// Workbox disabled in development\n');
+    });
+
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },

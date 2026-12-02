@@ -49,7 +49,8 @@ function normalizeJournal(raw: Partial<Journal>): Journal {
     specialType:
       raw.specialType === 'standby' ||
       raw.specialType === 'jc' ||
-      raw.specialType === 'jf'
+      raw.specialType === 'jf' ||
+      raw.specialType === 'intemperie'
         ? raw.specialType
         : '',
     journalNum: Number(raw.journalNum) || 1,

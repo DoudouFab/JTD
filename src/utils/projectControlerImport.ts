@@ -35,13 +35,23 @@ export interface ProjectControlerArretRow {
   startDate?: unknown;
   endDate?: unknown;
   dateDebut?: unknown;
+  date_debut?: unknown;
   dateFin?: unknown;
+  date_fin?: unknown;
+  dateArret?: unknown;
+  date_arret?: unknown;
+  from?: unknown;
+  to?: unknown;
+  date?: unknown;
   dateReprise?: unknown;
+  date_reprise?: unknown;
   reprise?: unknown;
   resumeDate?: unknown;
   motif?: unknown;
   note?: unknown;
   raison?: unknown;
+  label?: unknown;
+  libelle?: unknown;
 }
 
 export interface ProjectControlerSave {
@@ -49,9 +59,23 @@ export interface ProjectControlerSave {
   infosAdministratives?: ProjectControlerInfos;
   delais?: {
     os?: unknown;
+    ordreCommencer?: unknown;
+    dateOs?: unknown;
     finCalendrier?: unknown;
-    arrets?: ProjectControlerArretRow[];
-    joursMarques?: Record<string, unknown>;
+    arrets?: unknown;
+    periodesArret?: unknown;
+    arretsChantier?: unknown;
+    states?: unknown;
+    joursMarques?: unknown;
+    conges?: unknown;
+    congesEntreprise?: unknown;
+    joursConges?: unknown;
+    intemperies?: unknown;
+    joursIntemperies?: unknown;
+    feries?: unknown;
+    joursFeries?: unknown;
+    joursStates?: unknown;
+    datesStates?: unknown;
   };
   marche3P?: ProjectControlerPosteRow[];
   avenants?: ProjectControlerPosteRow[];
@@ -230,32 +254,167 @@ function groupConsecutiveStateDates(
   return periods;
 }
 
+function toValidIso(yearNum: number, monthNum: number, dayNum: number): string {
+  if (
+    !Number.isInteger(yearNum) ||
+    !Number.isInteger(monthNum) ||
+    !Number.isInteger(dayNum) ||
+    yearNum < 1990 ||
+    yearNum > 2100 ||
+    monthNum < 1 ||
+    monthNum > 12 ||
+    dayNum < 1 ||
+    dayNum > 31
+  ) {
+    return '';
+  }
+  const dt = new Date(Date.UTC(yearNum, monthNum - 1, dayNum));
+  if (
+    dt.getUTCFullYear() !== yearNum ||
+    dt.getUTCMonth() !== monthNum - 1 ||
+    dt.getUTCDate() !== dayNum
+  ) {
+    return '';
+  }
+  return `${String(yearNum).padStart(4, '0')}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+}
+
 function extractIsoDate(val: unknown): string {
   const s = cleanSingleLine(val);
+  if (!s) return '';
   if (ISO_DATE_RE.test(s)) return s;
-  const match = /^(\d{4}-\d{2}-\d{2})[T\s]/.exec(s);
-  return match ? match[1] : '';
+  const isoPrefix = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/.exec(s);
+  if (isoPrefix) {
+    return toValidIso(
+      Number(isoPrefix[1]),
+      Number(isoPrefix[2]),
+      Number(isoPrefix[3])
+    );
+  }
+  const ymdSlash = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/.exec(s);
+  if (ymdSlash) {
+    return toValidIso(
+      Number(ymdSlash[1]),
+      Number(ymdSlash[2]),
+      Number(ymdSlash[3])
+    );
+  }
+  const dmy = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?:[T\s].*)?$/.exec(s);
+  if (dmy) {
+    return toValidIso(Number(dmy[3]), Number(dmy[2]), Number(dmy[1]));
+  }
+  return '';
+}
+
+function classifyDelaisToken(
+  valCandidate: unknown
+): DelaisMarkedDayType | 'state' | null {
+  const tok = normalizeToken(valCandidate);
+  if (!tok) return null;
+  if (
+    tok === 'state' ||
+    tok === 'stat' ||
+    tok === 's' ||
+    tok === 'cs' ||
+    tok === 'arret' ||
+    tok === 'standby' ||
+    tok === 'suspendu' ||
+    tok === 'suspension' ||
+    tok.includes('state') ||
+    tok.includes('arret') ||
+    tok.includes('suspend')
+  ) {
+    return 'state';
+  }
+  if (
+    tok === 'intemperie' ||
+    tok === 'i' ||
+    tok === 'ci' ||
+    tok.includes('intemper') ||
+    tok.includes('meteo') ||
+    tok.includes('pluie') ||
+    tok.includes('gel')
+  ) {
+    return 'intemperie';
+  }
+  if (
+    tok === 'conge' ||
+    tok === 'jc' ||
+    tok === 'c' ||
+    tok === 'ce' ||
+    tok === 'cp' ||
+    tok === 'va' ||
+    tok === 'congeentreprise' ||
+    tok.includes('conge') ||
+    tok.includes('vacance')
+  ) {
+    return 'conge';
+  }
+  if (
+    tok === 'ferie' ||
+    tok === 'jf' ||
+    tok === 'f' ||
+    tok.includes('ferie')
+  ) {
+    return 'ferie';
+  }
+  return null;
 }
 
 function parseProjectControlerDelais(
   delais: ProjectControlerSave['delais']
 ): ProjectControlerDelaisSync {
-  const os = extractIsoDate(delais?.os);
+  const os = extractIsoDate(
+    delais?.os ?? delais?.ordreCommencer ?? delais?.dateOs
+  );
   const today = todayISO();
 
   const arrets: ProjectControlerArretPeriod[] = [];
-  const rawArrets = Array.isArray(delais?.arrets) ? delais.arrets : [];
-  for (const row of rawArrets) {
-    if (!row || typeof row !== 'object') continue;
+  const rawArretSources = [
+    ...(Array.isArray(delais?.arrets) ? delais.arrets : []),
+    ...(Array.isArray(delais?.periodesArret) ? delais.periodesArret : []),
+    ...(Array.isArray(delais?.arretsChantier) ? delais.arretsChantier : []),
+    ...(Array.isArray(delais?.states) ? delais.states : []),
+  ];
+
+  for (const rawItem of rawArretSources) {
+    if (typeof rawItem === 'string') {
+      const parts = rawItem.split(/\s*(?:\||->|→|=>|\.\.)\s*/);
+      const startDate = extractIsoDate(parts[0]);
+      if (!startDate) continue;
+      const endDate = extractIsoDate(parts[1]) || startDate;
+      arrets.push({
+        startDate,
+        endDate: endDate < startDate ? startDate : endDate,
+      });
+      continue;
+    }
+    if (!rawItem || typeof rawItem !== 'object') continue;
+    const row = rawItem as ProjectControlerArretRow;
     const rawStart = extractIsoDate(
-      row.du ?? row.debut ?? row.startDate ?? row.start ?? row.dateDebut
+      row.du ??
+        row.debut ??
+        row.dateDebut ??
+        row.date_debut ??
+        row.startDate ??
+        row.start ??
+        row.dateArret ??
+        row.date_arret ??
+        row.from ??
+        row.date
     );
     if (!rawStart) continue;
     const rawExplicitEnd = extractIsoDate(
-      row.au ?? row.fin ?? row.endDate ?? row.end ?? row.dateFin
+      row.au ??
+        row.fin ??
+        row.dateFin ??
+        row.date_fin ??
+        row.endDate ??
+        row.end ??
+        row.to
     );
     const rawReprise = extractIsoDate(
-      row.dateReprise ?? row.reprise ?? row.resumeDate
+      row.dateReprise ?? row.date_reprise ?? row.reprise ?? row.resumeDate
     );
 
     let resolvedEnd: string;
@@ -268,7 +427,9 @@ function parseProjectControlerDelais(
     }
 
     const endDate = resolvedEnd < rawStart ? rawStart : resolvedEnd;
-    const note = cleanSingleLine(row.motif ?? row.raison ?? row.note);
+    const note = cleanSingleLine(
+      row.motif ?? row.raison ?? row.note ?? row.label ?? row.libelle
+    );
     arrets.push({
       startDate: rawStart,
       endDate,
@@ -278,64 +439,86 @@ function parseProjectControlerDelais(
   }
 
   const joursMarques: Record<string, DelaisMarkedDayType> = {};
-  const stateDates: string[] = [];
-  const rawJours =
-    delais?.joursMarques &&
-    typeof delais.joursMarques === 'object' &&
-    !Array.isArray(delais.joursMarques)
-      ? delais.joursMarques
-      : {};
+  const stateDatesSet = new Set<string>();
 
-  for (const [dateKey, rawVal] of Object.entries(rawJours)) {
-    const iso = extractIsoDate(dateKey);
-    if (!iso) continue;
-    const valCandidate =
-      rawVal && typeof rawVal === 'object' && !Array.isArray(rawVal)
-        ? ((rawVal as Record<string, unknown>).type ??
-          (rawVal as Record<string, unknown>).statut ??
-          (rawVal as Record<string, unknown>).motif ??
-          (rawVal as Record<string, unknown>).label)
-        : rawVal;
-    const tok = normalizeToken(valCandidate);
-    if (!tok) continue;
-    if (
-      tok === 'state' ||
-      tok === 's' ||
-      tok === 'cs' ||
-      tok === 'arret' ||
-      tok === 'standby' ||
-      tok === 'suspendu' ||
-      tok.includes('state') ||
-      tok.includes('arret')
-    ) {
-      stateDates.push(iso);
-    } else if (
-      tok === 'intemperie' ||
-      tok === 'i' ||
-      tok === 'ci' ||
-      tok.includes('intemper')
-    ) {
-      joursMarques[iso] = 'intemperie';
-    } else if (
-      tok === 'conge' ||
-      tok === 'jc' ||
-      tok === 'c' ||
-      tok === 'ce' ||
-      tok.includes('conge')
-    ) {
-      joursMarques[iso] = 'conge';
-    } else if (
-      tok === 'ferie' ||
-      tok === 'jf' ||
-      tok === 'f' ||
-      tok.includes('ferie')
-    ) {
-      joursMarques[iso] = 'ferie';
+  const registerMark = (
+    dateRaw: unknown,
+    typeRaw: unknown,
+    defaultKind?: DelaisMarkedDayType | 'state'
+  ) => {
+    const iso = extractIsoDate(dateRaw);
+    if (!iso) return;
+    let candidate = typeRaw;
+    if (typeRaw && typeof typeRaw === 'object' && !Array.isArray(typeRaw)) {
+      const obj = typeRaw as Record<string, unknown>;
+      candidate =
+        obj.type ??
+        obj.statut ??
+        obj.status ??
+        obj.kind ??
+        obj.code ??
+        obj.categorie ??
+        obj.category ??
+        obj.motif ??
+        obj.label ??
+        obj.libelle;
     }
-  }
+    const kind =
+      candidate === true
+        ? defaultKind || null
+        : classifyDelaisToken(candidate) || (candidate == null ? defaultKind || null : null);
+    if (!kind) return;
+    if (kind === 'state') {
+      stateDatesSet.add(iso);
+    } else {
+      joursMarques[iso] = kind;
+    }
+  };
 
+  const ingestCollection = (
+    source: unknown,
+    defaultKind?: DelaisMarkedDayType | 'state'
+  ) => {
+    if (!source) return;
+    if (Array.isArray(source)) {
+      for (const item of source) {
+        if (typeof item === 'string') {
+          registerMark(item, defaultKind ?? true, defaultKind);
+        } else if (item && typeof item === 'object') {
+          const obj = item as Record<string, unknown>;
+          const itemDate = obj.date ?? obj.jour ?? obj.day ?? obj.du ?? obj.debut;
+          registerMark(itemDate, obj, defaultKind);
+        }
+      }
+      return;
+    }
+    if (typeof source === 'object') {
+      for (const [key, val] of Object.entries(source as Record<string, unknown>)) {
+        const valDate =
+          val && typeof val === 'object' && !Array.isArray(val)
+            ? ((val as Record<string, unknown>).date ??
+              (val as Record<string, unknown>).jour ??
+              key)
+            : key;
+        if (val === false || val === null || val === '') continue;
+        registerMark(valDate, val, defaultKind);
+      }
+    }
+  };
+
+  ingestCollection(delais?.joursMarques);
+  ingestCollection(delais?.conges, 'conge');
+  ingestCollection(delais?.congesEntreprise, 'conge');
+  ingestCollection(delais?.joursConges, 'conge');
+  ingestCollection(delais?.intemperies, 'intemperie');
+  ingestCollection(delais?.joursIntemperies, 'intemperie');
+  ingestCollection(delais?.feries, 'ferie');
+  ingestCollection(delais?.joursFeries, 'ferie');
+  ingestCollection(delais?.joursStates, 'state');
+  ingestCollection(delais?.datesStates, 'state');
+
+  const stateDates = Array.from(stateDatesSet).sort();
   if (stateDates.length > 0) {
-    stateDates.sort();
     const grouped = groupConsecutiveStateDates(stateDates);
     for (const p of grouped) {
       const overlaps = arrets.some(
@@ -367,7 +550,11 @@ export function isProjectControlerJson(data: unknown): data is ProjectControlerS
     typeof obj.infosAdministratives === 'object' &&
     !Array.isArray(obj.infosAdministratives);
   const hasMarche = Array.isArray(obj.marche3P);
-  return hasInfos || hasMarche;
+  const hasDelais =
+    Boolean(obj.delais) &&
+    typeof obj.delais === 'object' &&
+    !Array.isArray(obj.delais);
+  return hasInfos || hasMarche || hasDelais;
 }
 
 export function parseProjectControlerData(

@@ -1990,13 +1990,13 @@ async function resolveLiveParentChantier(
             : liveChantier.ownerId,
         readerIds: Array.isArray(chData.readerIds)
           ? chData.readerIds.map(String)
-          : liveChantier.readerIds,
+          : [],
         readerEmails: Array.isArray(chData.readerEmails)
           ? clampEmailList(chData.readerEmails, 3)
-          : liveChantier.readerEmails,
+          : [],
         delegateEmails: Array.isArray(chData.delegateEmails)
           ? clampEmailList(chData.delegateEmails, 3)
-          : liveChantier.delegateEmails,
+          : [],
       };
     } else if (
       allowAutoCreateParent &&
@@ -2127,11 +2127,21 @@ export async function saveJournalCloud(
         parentServerReadErr: resolved.serverReadErr,
         autoHealedParent: resolved.autoHealedParent,
       };
+      if (resolved.serverExists === false && !resolved.autoHealedParent) {
+        throw new Error(
+          `Missing or insufficient permissions (parentMissing=true; ${resolved.serverReadErr || 'chantier absent sur Firestore'})`
+        );
+      }
       await setDoc(ref, payload);
-      await updateDoc(doc(db, 'chantiers', cId), {
-        journalIds: arrayUnion(jId),
-        updatedAt: serverTimestamp(),
-      }).catch(() => {});
+      const existingJournalIds = (
+        liveChantier as Chantier & { journalIds?: string[] }
+      ).journalIds;
+      if (!Array.isArray(existingJournalIds) || existingJournalIds.length < 980) {
+        await updateDoc(doc(db, 'chantiers', cId), {
+          journalIds: arrayUnion(jId),
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
       return;
     }
 
@@ -2370,6 +2380,11 @@ export async function saveJournalsBatchCloud(
     user,
     true
   );
+  if (resolvedParent.serverExists === false && !resolvedParent.autoHealedParent) {
+    throw new Error(
+      `Missing or insufficient permissions (parentMissing=true; ${resolvedParent.serverReadErr || 'chantier absent sur Firestore'})`
+    );
+  }
   const liveChantier = resolvedParent.chantier;
   const isOwner = liveChantier.ownerId === user.uid;
   const authorName =
@@ -2433,8 +2448,8 @@ export async function saveJournalsBatchCloud(
     }
   }
 
-  for (let i = 0; i < batchItems.length; i += 15) {
-    const chunk = batchItems.slice(i, i + 15);
+  for (let i = 0; i < batchItems.length; i += 8) {
+    const chunk = batchItems.slice(i, i + 8);
     const batch = writeBatch(db);
     for (const item of chunk) {
       batch.set(doc(db, 'chantiers', cId, 'journaux', item.jId), item.payload);
@@ -2442,16 +2457,17 @@ export async function saveJournalsBatchCloud(
     try {
       await batch.commit();
     } catch (err) {
+      if (!chunk.length) throw err;
       // Fallback per-item via saveJournalCloud if batch hits any edge case on one document
       for (const item of chunk) {
         const matched = entries.find(
           (e) => sanitizeDocId(e.journal.id) === item.jId
         );
-        if (matched) {
-          await saveJournalCloud(matched.journal, liveChantier, user);
+        if (!matched) {
+          throw err;
         }
+        await saveJournalCloud(matched.journal, liveChantier, user);
       }
-      if (!chunk.length) throw err;
     }
   }
 
@@ -2460,8 +2476,16 @@ export async function saveJournalsBatchCloud(
   }
 
   if (createdIds.length > 0) {
-    for (let i = 0; i < createdIds.length; i += 200) {
-      const chunkIds = createdIds.slice(i, i + 200);
+    const existingJournalIds = (
+      liveChantier as Chantier & { journalIds?: string[] }
+    ).journalIds;
+    const currentCount = Array.isArray(existingJournalIds)
+      ? existingJournalIds.length
+      : 0;
+    const remainingCapacity = Math.max(0, 980 - currentCount);
+    const boundedIds = createdIds.slice(0, remainingCapacity);
+    for (let i = 0; i < boundedIds.length; i += 200) {
+      const chunkIds = boundedIds.slice(i, i + 200);
       await updateDoc(doc(db, 'chantiers', cId), {
         journalIds: arrayUnion(...chunkIds),
         updatedAt: serverTimestamp(),
