@@ -989,16 +989,23 @@ function sanitizeJournalPayload(
       ? j.specialType
       : '';
 
+  const safeAuthorId = isValidFirestoreIdValue(authorId)
+    ? authorId
+    : auth.currentUser?.uid || uid();
+  const safeOwnerId = isValidFirestoreIdValue(chantier.ownerId)
+    ? chantier.ownerId
+    : safeAuthorId;
+
   return {
     id: sanitizeDocId(j.id),
     chantierId: sanitizeDocId(chantier.id),
-    chantierOwnerId: chantier.ownerId || authorId,
+    chantierOwnerId: safeOwnerId,
     chantierReaderIds,
     chantierReaderEmails,
     chantierDelegateEmails,
     preposeSurveillance: clampStr(j.preposeSurveillance || '', 150),
-    authorId,
-    authorName: clampStr(authorName, 120),
+    authorId: safeAuthorId,
+    authorName: clampStr(authorName, 120) || 'Utilisateur',
     status,
     specialType,
     periodStart: clampStr(j.periodStart || '', 20),
@@ -1019,8 +1026,8 @@ function sanitizeJournalPayload(
     decisions: clampStrList(j.decisions, 200, 500),
     visites: clampStrList(j.visites, 200, 400),
     sigEntrepreneur: clampStr(j.sigEntrepreneur, 150),
-    signatureControleur: j.signatureControleur ?? null,
-    signatureLecteur: j.signatureLecteur ?? null,
+    signatureControleur: isCreate ? null : (j.signatureControleur ?? null),
+    signatureLecteur: isCreate ? null : (j.signatureLecteur ?? null),
     createdAt: isCreate
       ? serverTimestamp()
       : existingCreatedAt || serverTimestamp(),
@@ -1198,7 +1205,9 @@ export async function fetchChantierJournauxOnce(
             })
         );
       }
-      await Promise.all(queries);
+      if (queries.length > 0) {
+        await Promise.all(queries);
+      }
     }
 
     const list = Array.from(docMap.values())
@@ -1964,6 +1973,10 @@ interface ParentChantierResolution {
   serverExists: boolean | null;
   serverReadErr: string | null;
   autoHealedParent: boolean;
+  serverOwnerId?: string;
+  serverReaderIdsLen?: number;
+  rawServerOwnerId?: string | null;
+  rawServerReaderIdsType?: string;
 }
 
 async function resolveLiveParentChantier(
@@ -1976,12 +1989,23 @@ async function resolveLiveParentChantier(
   let serverExists: boolean | null = null;
   let serverReadErr: string | null = null;
   let autoHealedParent = false;
+  let rawServerOwnerId: string | null = null;
+  let rawServerReaderIdsType = 'unknown';
 
   try {
     const chSnap = await getDocFromServer(doc(db, 'chantiers', cId));
     serverExists = chSnap.exists();
     if (chSnap.exists()) {
       const chData = chSnap.data();
+      rawServerOwnerId =
+        typeof chData.ownerId === 'string'
+          ? chData.ownerId
+          : chData.ownerId === undefined
+            ? '<undefined>'
+            : `<${typeof chData.ownerId}>`;
+      rawServerReaderIdsType = Array.isArray(chData.readerIds)
+        ? `list(${chData.readerIds.length})`
+        : typeof chData.readerIds;
       liveChantier = {
         ...liveChantier,
         ownerId:
@@ -2011,6 +2035,8 @@ async function resolveLiveParentChantier(
         liveChantier = savedParent;
         serverExists = true;
         autoHealedParent = true;
+        rawServerOwnerId = savedParent.ownerId || user.uid;
+        rawServerReaderIdsType = `list(${(savedParent.readerIds || []).length})`;
       } catch (healErr) {
         serverReadErr =
           (healErr as { code?: string; message?: string })?.code ||
@@ -2045,11 +2071,26 @@ async function resolveLiveParentChantier(
     }
   }
 
+  let serverOwnerId: string | undefined;
+  let serverReaderIdsLen: number | undefined;
+  if (serverExists && liveChantier.ownerId) {
+    serverOwnerId = liveChantier.ownerId;
+  }
+  if (serverExists) {
+    serverReaderIdsLen = Array.isArray(liveChantier.readerIds)
+      ? liveChantier.readerIds.length
+      : -1;
+  }
+
   return {
     chantier: liveChantier,
     serverExists,
     serverReadErr,
     autoHealedParent,
+    serverOwnerId,
+    serverReaderIdsLen,
+    rawServerOwnerId,
+    rawServerReaderIdsType,
   };
 }
 
@@ -2066,6 +2107,7 @@ export async function saveJournalCloud(
     jId,
     uid: user.uid,
     email: user.email || '',
+    emailVerified: user.emailVerified,
     date: journal.date || '',
     journalNum: journal.journalNum || 0,
     specialType: journal.specialType || '',
@@ -2092,6 +2134,8 @@ export async function saveJournalCloud(
           parentServerReadErr: parentResolution.serverReadErr,
           autoHealedParent: parentResolution.autoHealedParent,
           chantierOwnerId: parentResolution.chantier.ownerId || '',
+          rawServerOwnerId: parentResolution.rawServerOwnerId,
+          rawServerReaderIdsType: parentResolution.rawServerReaderIdsType,
         };
         if (parentResolution.autoHealedParent) {
           snap = await getDocPreferServer(ref);
@@ -2118,14 +2162,70 @@ export async function saveJournalCloud(
         authorName,
         true
       );
+      const payloadKeys = Object.keys(payload);
+      const badKeys = payloadKeys.filter((k) => !ALLOWED_JOURNAL_KEYS.has(k));
       diagInfo = {
         ...diagInfo,
         mode: 'create',
         chantierOwnerId: payload.chantierOwnerId,
+        parentServerOwnerId: resolved.serverOwnerId || '',
+        rawServerOwnerId: resolved.rawServerOwnerId,
+        rawServerReaderIdsType: resolved.rawServerReaderIdsType,
+        parentServerReaderIdsLen: resolved.serverReaderIdsLen ?? null,
         readerIdsCount: payload.chantierReaderIds.length,
         parentServerExists: resolved.serverExists,
         parentServerReadErr: resolved.serverReadErr,
         autoHealedParent: resolved.autoHealedParent,
+        keysCount: payloadKeys.length,
+        badKeysCount: badKeys.length,
+        sigNulls:
+          payload.signatureControleur === null &&
+          payload.signatureLecteur === null,
+        ouvriersValid:
+          Array.isArray(payload.ouvriers) &&
+          (payload.ouvriers.length === 0 ||
+            (typeof payload.ouvriers[0] === 'object' &&
+              payload.ouvriers[0] !== null)),
+        horaireOk:
+          typeof payload.horaireDebut === 'string' &&
+          payload.horaireDebut.length <= 20 &&
+          typeof payload.horaireFin === 'string' &&
+          payload.horaireFin.length <= 20,
+        emailsListsOk:
+          isBoundedStringArray(payload.chantierReaderEmails, 3) &&
+          isBoundedStringArray(payload.chantierDelegateEmails, 3),
+        journalNumOk:
+          typeof payload.journalNum === 'number' &&
+          Number.isFinite(payload.journalNum) &&
+          payload.journalNum >= 1 &&
+          payload.journalNum <= 99999,
+        allStrListsOk:
+          isBoundedStringArray(payload.etatAtmo, 20) &&
+          isBoundedStringArray(payload.travaux, 200) &&
+          isBoundedStringArray(payload.materiel, 200) &&
+          isBoundedStringArray(payload.materiaux, 200) &&
+          isBoundedStringArray(payload.essais, 200) &&
+          isBoundedStringArray(payload.evenements, 200) &&
+          isBoundedStringArray(payload.decisions, 200) &&
+          isBoundedStringArray(payload.visites, 200),
+        idOk:
+          isValidFirestoreIdValue(payload.id) &&
+          isValidFirestoreIdValue(payload.chantierId),
+        ownerIdOk: isValidFirestoreIdValue(payload.chantierOwnerId),
+        authorIdOk:
+          isValidFirestoreIdValue(payload.authorId) &&
+          payload.authorId === user.uid,
+        statusOk:
+          payload.status === 'in_progress' || payload.status === 'completed',
+        specialOk: ['', 'standby', 'jc', 'jf', 'intemperie'].includes(
+          payload.specialType
+        ),
+        dateOk:
+          typeof payload.date === 'string' && payload.date.length <= 20,
+        authorNameLen: payload.authorName.length,
+        preposeLen: payload.preposeSurveillance.length,
+        ouvriersLen: payload.ouvriers.length,
+        travauxLen: payload.travaux.length,
       };
       if (resolved.serverExists === false && !resolved.autoHealedParent) {
         throw new Error(
@@ -2356,8 +2456,34 @@ export async function saveJournalCloud(
     ) {
       throw error;
     }
-    console.error('saveJournalCloud diag:', JSON.stringify(diagInfo));
+    const errCode = (error as { code?: string })?.code || '';
     const baseMsg = error instanceof Error ? error.message : String(error);
+    diagInfo = {
+      ...diagInfo,
+      rawCode: errCode || 'unknown',
+      rawMsg: baseMsg.slice(0, 180),
+    };
+    if (errCode === 'permission-denied' && user.email) {
+      const privateProbe = await setDoc(
+        doc(db, 'users', user.uid, 'private', 'info'),
+        {
+          email: clampStr(user.email.trim().toLowerCase(), 200),
+          updatedAt: serverTimestamp(),
+        }
+      )
+        .then(() => 'ok')
+        .catch((probeErr) => (probeErr as { code?: string })?.code || String(probeErr));
+      let parentProbe = 'skip';
+      if ((diagInfo.chantierOwnerId || chantier.ownerId) === user.uid) {
+        parentProbe = await updateDoc(doc(db, 'chantiers', cId), {
+          updatedAt: serverTimestamp(),
+        })
+          .then(() => 'ok')
+          .catch((probeErr) => (probeErr as { code?: string })?.code || String(probeErr));
+      }
+      diagInfo = { ...diagInfo, privateProbe, parentProbe };
+    }
+    console.error('saveJournalCloud diag:', JSON.stringify(diagInfo));
     const enriched = new Error(`${baseMsg} | diag=${JSON.stringify(diagInfo)}`);
     handleFirestoreError(
       enriched,
@@ -2381,8 +2507,12 @@ export async function saveJournalsBatchCloud(
     true
   );
   if (resolvedParent.serverExists === false && !resolvedParent.autoHealedParent) {
-    throw new Error(
-      `Missing or insufficient permissions (parentMissing=true; ${resolvedParent.serverReadErr || 'chantier absent sur Firestore'})`
+    handleFirestoreError(
+      new Error(
+        `Missing or insufficient permissions (parentMissing=true; ${resolvedParent.serverReadErr || 'chantier absent sur Firestore'})`
+      ),
+      OperationType.CREATE,
+      `chantiers/${cId}/journaux`
     );
   }
   const liveChantier = resolvedParent.chantier;
@@ -2394,6 +2524,19 @@ export async function saveJournalsBatchCloud(
   const createdIds: string[] = [];
   const sequentialUpdates: Journal[] = [];
 
+  const isValidCreatePayload = (payload: Record<string, unknown>): boolean => {
+    const keys = Object.keys(payload);
+    if (keys.some((k) => !ALLOWED_JOURNAL_KEYS.has(k))) return false;
+    if (!isValidFirestoreIdValue(payload.id)) return false;
+    if (!isValidFirestoreIdValue(payload.chantierId)) return false;
+    if (!isValidFirestoreIdValue(payload.chantierOwnerId)) return false;
+    if (!isValidFirestoreIdValue(payload.authorId)) return false;
+    if (payload.signatureControleur !== null || payload.signatureLecteur !== null) {
+      return false;
+    }
+    return true;
+  };
+
   for (const entry of entries) {
     const jId = sanitizeDocId(entry.journal.id);
     if (entry.mode === 'create') {
@@ -2404,6 +2547,13 @@ export async function saveJournalsBatchCloud(
         authorName,
         true
       );
+      if (!isValidCreatePayload(payload)) {
+        handleFirestoreError(
+          new Error(`Payload journal invalide avant envoi (${cId}/${jId})`),
+          OperationType.CREATE,
+          `chantiers/${cId}/journaux/${jId}`
+        );
+      }
       batchItems.push({ jId, payload });
       createdIds.push(jId);
       continue;
@@ -2448,8 +2598,8 @@ export async function saveJournalsBatchCloud(
     }
   }
 
-  for (let i = 0; i < batchItems.length; i += 8) {
-    const chunk = batchItems.slice(i, i + 8);
+  for (let i = 0; i < batchItems.length; i += 4) {
+    const chunk = batchItems.slice(i, i + 4);
     const batch = writeBatch(db);
     for (const item of chunk) {
       batch.set(doc(db, 'chantiers', cId, 'journaux', item.jId), item.payload);
@@ -2457,14 +2607,21 @@ export async function saveJournalsBatchCloud(
     try {
       await batch.commit();
     } catch (err) {
-      if (!chunk.length) throw err;
+      console.warn('saveJournalsBatchCloud batch fallback:', err);
+      if (!chunk.length) {
+        handleFirestoreError(err, OperationType.WRITE, `chantiers/${cId}/journaux`);
+      }
       // Fallback per-item via saveJournalCloud if batch hits any edge case on one document
       for (const item of chunk) {
         const matched = entries.find(
           (e) => sanitizeDocId(e.journal.id) === item.jId
         );
         if (!matched) {
-          throw err;
+          handleFirestoreError(
+            err,
+            OperationType.WRITE,
+            `chantiers/${cId}/journaux/${item.jId}`
+          );
         }
         await saveJournalCloud(matched.journal, liveChantier, user);
       }
@@ -2806,7 +2963,7 @@ export async function deleteJournalCloud(
     await updateDoc(doc(db, 'chantiers', cId), {
       journalIds: arrayRemove(jId),
       updatedAt: serverTimestamp(),
-    });
+    }).catch(() => {});
   } catch (error) {
     handleFirestoreError(
       error,

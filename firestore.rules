@@ -8,47 +8,37 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isVerifiedEmail() {
-      return isSignedIn()
+    // -------------------------------------------------------------------------
+    // Core Auth, Identity & Primitive Helpers (Flat, Low-AST-Depth)
+    // -------------------------------------------------------------------------
+    function isVerifiedUser() {
+      return request.auth != null
         && request.auth.token.email is string
         && request.auth.token.email_verified == true;
     }
 
-    function isVerifiedUser() {
-      return isSignedIn()
-        && request.auth.token.email is string
-        && (request.auth.token.email_verified == true
-            || request.auth.token.firebase.sign_in_provider == 'google.com');
+    // Sole Administrator (Fabien Pirquin: Gmail only). Callers must check isVerifiedUser().
+    function isAdminEmail() {
+      return request.auth.token.email.lower() == 'pirquinfabien@gmail.com';
     }
 
-    // Sole Administrator (Fabien Pirquin: Gmail or INASEP verified)
     function isAdmin() {
-      return isSignedIn()
-        && request.auth.token.email is string
-        && (request.auth.token.email_verified == true
-            || request.auth.token.firebase.sign_in_provider == 'google.com')
-        && (request.auth.token.email.lower() == 'pirquinfabien@gmail.com'
-            || request.auth.token.email.lower() == 'fabien.pirquin@inasep.be');
+      return isVerifiedUser() && isAdminEmail();
     }
 
     function normalizeEmailId(email) {
       return email.lower().replace('[^a-z0-9\\-]', '_');
     }
 
-    function isVerifiedActive() {
-      return isVerifiedUser() && (
-        isAdmin()
+    // Assumes caller already checked isVerifiedUser().
+    function isActiveMember() {
+      return isAdminEmail()
         || (exists(/databases/$(database)/documents/access_users/$(request.auth.uid))
-            && get(/databases/$(database)/documents/access_users/$(request.auth.uid)).data.status == 'approved')
-      );
+            && get(/databases/$(database)/documents/access_users/$(request.auth.uid)).data.status == 'approved');
     }
 
-    function isOwner(userId) {
-      return isVerifiedUser() && request.auth.uid == userId;
+    function isVerifiedActive() {
+      return isVerifiedUser() && isActiveMember();
     }
 
     function isValidId(id) {
@@ -79,45 +69,80 @@ service cloud.firestore {
       return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
     }
 
+    function isServerTimestamp(ts) {
+      return ts is timestamp && ts == request.time;
+    }
+
+    function hasAuthEmailIn(listVal) {
+      return listVal is list && request.auth.token.email.lower() in listVal;
+    }
+
+    // -------------------------------------------------------------------------
+    // Schema Validation Blueprints
+    // -------------------------------------------------------------------------
     function isValidPreauthorizedEmail(data) {
-      return data.keys().hasAll([
-        'id', 'email', 'accessCode', 'note', 'createdBy', 'createdAt'
-      ])
-      && data.keys().hasOnly([
-        'id', 'email', 'accessCode', 'note', 'createdBy', 'createdAt'
-      ])
-      && isValidEmailId(data.id)
-      && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
-      && data.accessCode is string && data.accessCode.size() >= 3 && data.accessCode.size() <= 32
-      && isStringBounded(data.note, 250)
-      && data.createdBy is string && data.createdBy.size() >= 3 && data.createdBy.size() <= 200
-      && data.createdAt is timestamp;
+      return data.keys().hasAll(['id', 'email', 'accessCode', 'note', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'email', 'accessCode', 'note', 'createdBy', 'createdAt'])
+        && isValidEmailId(data.id)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.accessCode is string && data.accessCode.size() >= 3 && data.accessCode.size() <= 32
+        && isStringBounded(data.note, 250)
+        && data.createdBy is string && data.createdBy.size() >= 3 && data.createdBy.size() <= 200
+        && data.createdAt is timestamp;
     }
 
     function isValidAccessUser(data) {
       return data.keys().hasAll([
-        'uid', 'email', 'displayName', 'role', 'status',
-        'deviceHint', 'note', 'activationCode', 'createdAt', 'updatedAt'
-      ])
-      && data.keys().hasOnly([
-        'uid', 'email', 'displayName', 'role', 'status',
-        'deviceHint', 'note', 'activationCode', 'createdAt', 'updatedAt'
-      ])
-      && isValidId(data.uid)
-      && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
-      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
-      && data.role in ['admin', 'user']
-      && data.status in ['pending', 'approved', 'revoked']
-      && isStringBounded(data.deviceHint, 120)
-      && isStringBounded(data.note, 250)
-      && isStringBounded(data.activationCode, 32)
-      && data.createdAt is timestamp
-      && data.updatedAt is timestamp;
+          'uid', 'email', 'displayName', 'role', 'status',
+          'deviceHint', 'note', 'activationCode', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'status',
+          'deviceHint', 'note', 'activationCode', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['admin', 'user']
+        && data.status in ['pending', 'approved', 'revoked']
+        && isStringBounded(data.deviceHint, 120)
+        && isStringBounded(data.note, 250)
+        && isStringBounded(data.activationCode, 32)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPublic(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'role', 'active',
+          'defaultPrepose', 'defaultHoraireDebut', 'defaultHoraireFin',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'role', 'active',
+          'defaultPrepose', 'defaultHoraireDebut', 'defaultHoraireFin',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['admin', 'user']
+        && data.active is bool
+        && isStringBounded(data.defaultPrepose, 150)
+        && isStringBounded(data.defaultHoraireDebut, 20)
+        && isStringBounded(data.defaultHoraireFin, 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['email', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'updatedAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.updatedAt is timestamp;
     }
 
     function isValidSignatureRecord(sig, expectedRole) {
-      return sig == null || (
-        sig is map
+      return sig is map
         && sig.keys().hasAll([
           'role', 'method', 'signerUid', 'signerName', 'signerEmail',
           'nationalIdHash', 'verificationId', 'verifiedAt', 'signedAt',
@@ -149,207 +174,184 @@ service cloud.firestore {
         && (!('certValidTo' in sig) || isStringBounded(sig.certValidTo, 40))
         && (!('ocspStatus' in sig) || isStringBounded(sig.ocspStatus, 32))
         && (!('signatureAlgorithm' in sig) || isStringBounded(sig.signatureAlgorithm, 40))
-        && (!('eidSignatureB64' in sig) || isStringBounded(sig.eidSignatureB64, 1024))
-      );
-    }
-
-    function isValidUserPublic(data) {
-      return data.keys().hasAll([
-        'uid', 'displayName', 'role', 'active',
-        'defaultPrepose', 'defaultHoraireDebut', 'defaultHoraireFin',
-        'createdAt', 'updatedAt'
-      ])
-      && data.keys().hasOnly([
-        'uid', 'displayName', 'role', 'active',
-        'defaultPrepose', 'defaultHoraireDebut', 'defaultHoraireFin',
-        'createdAt', 'updatedAt'
-      ])
-      && isValidId(data.uid)
-      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
-      && data.role in ['admin', 'user']
-      && data.active is bool
-      && isStringBounded(data.defaultPrepose, 150)
-      && isStringBounded(data.defaultHoraireDebut, 20)
-      && isStringBounded(data.defaultHoraireFin, 20)
-      && data.createdAt is timestamp
-      && data.updatedAt is timestamp;
-    }
-
-    function isValidUserPrivate(data) {
-      return data.keys().hasAll(['email', 'updatedAt'])
-        && data.keys().hasOnly(['email', 'updatedAt'])
-        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
-        && data.updatedAt is timestamp;
+        && (!('eidSignatureB64' in sig) || isStringBounded(sig.eidSignatureB64, 1024));
     }
 
     function isValidChantier(data) {
       return data.keys().hasAll([
-        'id', 'ownerId', 'ownerName', 'visibility', 'readerIds',
-        'numero', 'projet', 'entrepriseNom', 'entrepriseAdresse',
-        'references', 'adresseChantier', 'horaireDebut', 'horaireFin',
-        'preposeSurveillance', 'postes', 'createdAt', 'updatedAt'
-      ])
-      && data.keys().hasOnly([
-        'id', 'ownerId', 'ownerName', 'visibility', 'readerIds', 'readerEmails',
-        'readerAccessCode', 'delegateEmails', 'delegateName', 'pseudo',
-        'numero', 'projet', 'entrepriseNom', 'entrepriseAdresse',
-        'references', 'adresseChantier', 'horaireDebut', 'horaireFin',
-        'preposeSurveillance', 'postes', 'journalIds', 'dateDebut',
-        'jdtStatus', 'standbySince', 'closedAt', 'standbyPeriods',
-        'createdAt', 'updatedAt'
-      ])
-      && isValidId(data.id)
-      && isValidId(data.ownerId)
-      && isStringBounded(data.ownerName, 120)
-      && data.visibility == 'private'
-      && isStringListBounded(data.readerIds, 25)
-      && (!('readerEmails' in data) || isStringListBounded(data.readerEmails, 3))
-      && (!('readerAccessCode' in data) || (data.readerAccessCode is string && data.readerAccessCode.size() <= 16 && data.readerAccessCode.matches('^$|^[0-9]{6}$')))
-      && (!('delegateEmails' in data) || isStringListBounded(data.delegateEmails, 3))
-      && (!('delegateName' in data) || isStringBounded(data.delegateName, 150))
-      && (!('pseudo' in data) || isStringBounded(data.pseudo, 80))
-      && (!('journalIds' in data) || isStringListBounded(data.journalIds, 1000))
-      && (!('dateDebut' in data) || isStringBounded(data.dateDebut, 20))
-      && (!('jdtStatus' in data) || data.jdtStatus in ['active', 'standby', 'archived'])
-      && (!('standbySince' in data) || isStringBounded(data.standbySince, 20))
-      && (!('closedAt' in data) || isStringBounded(data.closedAt, 20))
-      && (!('standbyPeriods' in data) || (data.standbyPeriods is list && data.standbyPeriods.size() <= 50 && (data.standbyPeriods.size() == 0 || data.standbyPeriods[0] is map)))
-      && isStringBounded(data.numero, 100)
-      && isStringBounded(data.projet, 250)
-      && isStringBounded(data.entrepriseNom, 200)
-      && isStringBounded(data.entrepriseAdresse, 500)
-      && isStringBounded(data.references, 150)
-      && isStringBounded(data.adresseChantier, 500)
-      && isStringBounded(data.horaireDebut, 20)
-      && isStringBounded(data.horaireFin, 20)
-      && isStringBounded(data.preposeSurveillance, 150)
-      && isStringListBounded(data.postes, 2000)
-      && data.createdAt is timestamp
-      && data.updatedAt is timestamp;
+          'id', 'ownerId', 'ownerName', 'visibility', 'readerIds',
+          'numero', 'projet', 'entrepriseNom', 'entrepriseAdresse',
+          'references', 'adresseChantier', 'horaireDebut', 'horaireFin',
+          'preposeSurveillance', 'postes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'ownerName', 'visibility', 'readerIds', 'readerEmails',
+          'readerAccessCode', 'delegateEmails', 'delegateName', 'pseudo',
+          'numero', 'projet', 'entrepriseNom', 'entrepriseAdresse',
+          'references', 'adresseChantier', 'horaireDebut', 'horaireFin',
+          'preposeSurveillance', 'postes', 'journalIds', 'dateDebut',
+          'jdtStatus', 'standbySince', 'closedAt', 'standbyPeriods',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isStringBounded(data.ownerName, 120)
+        && data.visibility == 'private'
+        && isStringListBounded(data.readerIds, 25)
+        && (!('readerEmails' in data) || isStringListBounded(data.readerEmails, 3))
+        && (!('readerAccessCode' in data) || (data.readerAccessCode is string && data.readerAccessCode.size() <= 16 && data.readerAccessCode.matches('^$|^[0-9]{6}$')))
+        && (!('delegateEmails' in data) || isStringListBounded(data.delegateEmails, 3))
+        && (!('delegateName' in data) || isStringBounded(data.delegateName, 150))
+        && (!('pseudo' in data) || isStringBounded(data.pseudo, 80))
+        && (!('journalIds' in data) || isStringListBounded(data.journalIds, 1000))
+        && (!('dateDebut' in data) || isStringBounded(data.dateDebut, 20))
+        && (!('jdtStatus' in data) || data.jdtStatus in ['active', 'standby', 'archived'])
+        && (!('standbySince' in data) || isStringBounded(data.standbySince, 20))
+        && (!('closedAt' in data) || isStringBounded(data.closedAt, 20))
+        && (!('standbyPeriods' in data) || (data.standbyPeriods is list && data.standbyPeriods.size() <= 50 && (data.standbyPeriods.size() == 0 || data.standbyPeriods[0] is map)))
+        && isStringBounded(data.numero, 100)
+        && isStringBounded(data.projet, 250)
+        && isStringBounded(data.entrepriseNom, 200)
+        && isStringBounded(data.entrepriseAdresse, 500)
+        && isStringBounded(data.references, 150)
+        && isStringBounded(data.adresseChantier, 500)
+        && isStringBounded(data.horaireDebut, 20)
+        && isStringBounded(data.horaireFin, 20)
+        && isStringBounded(data.preposeSurveillance, 150)
+        && isStringListBounded(data.postes, 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJournalBase(data) {
+      return data.keys().hasAll([
+          'id', 'chantierId', 'chantierOwnerId', 'journalNum',
+          'date', 'horaireDebut', 'horaireFin',
+          'etatAtmo', 'ouvriers', 'travaux', 'materiel', 'materiaux',
+          'essais', 'evenements', 'decisions', 'visites', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'chantierId', 'chantierOwnerId', 'chantierReaderIds', 'chantierReaderEmails',
+          'chantierDelegateEmails', 'authorId', 'authorName', 'preposeSurveillance', 'status',
+          'specialType', 'periodStart', 'periodEnd', 'journalNum',
+          'date', 'horaireDebut', 'horaireFin', 'tempMatin', 'tempApresMidi',
+          'etatAtmo', 'ouvriers', 'travaux', 'materiel', 'materiaux',
+          'essais', 'evenements', 'decisions', 'visites', 'sigEntrepreneur',
+          'signatureControleur', 'signatureLecteur', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.chantierId)
+        && isValidId(data.chantierOwnerId)
+        && (!('chantierReaderIds' in data) || isStringListBounded(data.chantierReaderIds, 25))
+        && (!('chantierReaderEmails' in data) || isStringListBounded(data.chantierReaderEmails, 3))
+        && (!('chantierDelegateEmails' in data) || isStringListBounded(data.chantierDelegateEmails, 3))
+        && (!('authorId' in data) || isValidId(data.authorId))
+        && (!('authorName' in data) || isStringBounded(data.authorName, 120))
+        && (!('preposeSurveillance' in data) || isStringBounded(data.preposeSurveillance, 150))
+        && (!('status' in data) || data.status in ['in_progress', 'completed'])
+        && (!('specialType' in data) || data.specialType in ['', 'standby', 'jc', 'jf', 'intemperie'])
+        && (!('periodStart' in data) || isStringBounded(data.periodStart, 20))
+        && (!('periodEnd' in data) || isStringBounded(data.periodEnd, 20))
+        && data.journalNum is number && data.journalNum >= 1 && data.journalNum <= 99999
+        && isStringBounded(data.date, 20)
+        && isStringBounded(data.horaireDebut, 20)
+        && isStringBounded(data.horaireFin, 20)
+        && (!('tempMatin' in data) || isStringBounded(data.tempMatin, 20))
+        && (!('tempApresMidi' in data) || isStringBounded(data.tempApresMidi, 20))
+        && isStringListBounded(data.etatAtmo, 20)
+        && data.ouvriers is list && data.ouvriers.size() <= 100 && (data.ouvriers.size() == 0 || data.ouvriers[0] is map)
+        && isStringListBounded(data.travaux, 200)
+        && isStringListBounded(data.materiel, 200)
+        && isStringListBounded(data.materiaux, 200)
+        && isStringListBounded(data.essais, 200)
+        && isStringListBounded(data.evenements, 200)
+        && isStringListBounded(data.decisions, 200)
+        && isStringListBounded(data.visites, 200)
+        && (!('sigEntrepreneur' in data) || isStringBounded(data.sigEntrepreneur, 150))
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && data.updatedAt is timestamp;
     }
 
     function isValidJournal(data) {
-      return data.keys().hasAll([
-        'id', 'chantierId', 'chantierOwnerId', 'journalNum',
-        'date', 'horaireDebut', 'horaireFin',
-        'etatAtmo', 'ouvriers', 'travaux', 'materiel', 'materiaux',
-        'essais', 'evenements', 'decisions', 'visites', 'updatedAt'
-      ])
-      && data.keys().hasOnly([
-        'id', 'chantierId', 'chantierOwnerId', 'chantierReaderIds', 'chantierReaderEmails',
-        'chantierDelegateEmails', 'authorId', 'authorName', 'preposeSurveillance', 'status',
-        'specialType', 'periodStart', 'periodEnd', 'journalNum',
-        'date', 'horaireDebut', 'horaireFin', 'tempMatin', 'tempApresMidi',
-        'etatAtmo', 'ouvriers', 'travaux', 'materiel', 'materiaux',
-        'essais', 'evenements', 'decisions', 'visites', 'sigEntrepreneur',
-        'signatureControleur', 'signatureLecteur', 'createdAt', 'updatedAt'
-      ])
-      && isValidId(data.id)
-      && isValidId(data.chantierId)
-      && isValidId(data.chantierOwnerId)
-      && (!('chantierReaderIds' in data) || isStringListBounded(data.chantierReaderIds, 25))
-      && (!('chantierReaderEmails' in data) || isStringListBounded(data.chantierReaderEmails, 3))
-      && (!('chantierDelegateEmails' in data) || isStringListBounded(data.chantierDelegateEmails, 3))
-      && (!('authorId' in data) || isValidId(data.authorId))
-      && (!('authorName' in data) || isStringBounded(data.authorName, 120))
-      && (!('preposeSurveillance' in data) || isStringBounded(data.preposeSurveillance, 150))
-      && (!('status' in data) || data.status in ['in_progress', 'completed'])
-      && (!('specialType' in data) || data.specialType in ['', 'standby', 'jc', 'jf', 'intemperie'])
-      && (!('periodStart' in data) || isStringBounded(data.periodStart, 20))
-      && (!('periodEnd' in data) || isStringBounded(data.periodEnd, 20))
-      && data.journalNum is number && data.journalNum >= 1 && data.journalNum <= 99999
-      && isStringBounded(data.date, 20)
-      && isStringBounded(data.horaireDebut, 20)
-      && isStringBounded(data.horaireFin, 20)
-      && (!('tempMatin' in data) || isStringBounded(data.tempMatin, 20))
-      && (!('tempApresMidi' in data) || isStringBounded(data.tempApresMidi, 20))
-      && isStringListBounded(data.etatAtmo, 20)
-      && data.ouvriers is list && data.ouvriers.size() <= 100 && (data.ouvriers.size() == 0 || data.ouvriers[0] is map)
-      && isStringListBounded(data.travaux, 200)
-      && isStringListBounded(data.materiel, 200)
-      && isStringListBounded(data.materiaux, 200)
-      && isStringListBounded(data.essais, 200)
-      && isStringListBounded(data.evenements, 200)
-      && isStringListBounded(data.decisions, 200)
-      && isStringListBounded(data.visites, 200)
-      && (!('sigEntrepreneur' in data) || isStringBounded(data.sigEntrepreneur, 150))
-      && (!('signatureControleur' in data) || isValidSignatureRecord(data.signatureControleur, 'controleur'))
-      && (!('signatureLecteur' in data) || isValidSignatureRecord(data.signatureLecteur, 'lecteur'))
-      && (!('createdAt' in data) || data.createdAt is timestamp)
-      && data.updatedAt is timestamp;
+      return isValidJournalBase(data)
+        && (!('signatureControleur' in data) || data.signatureControleur == null || isValidSignatureRecord(data.signatureControleur, 'controleur'))
+        && (!('signatureLecteur' in data) || data.signatureLecteur == null || isValidSignatureRecord(data.signatureLecteur, 'lecteur'));
     }
 
     function isValidShareInvite(data) {
       return data.keys().hasAll([
-        'code', 'chantierId', 'chantierNumero', 'chantierProjet',
-        'ownerId', 'ownerName', 'label', 'active', 'usedByUid',
-        'expiresAt', 'createdAt', 'updatedAt'
-      ])
-      && data.keys().hasOnly([
-        'code', 'chantierId', 'chantierNumero', 'chantierProjet',
-        'ownerId', 'ownerName', 'label', 'active', 'usedByUid',
-        'expiresAt', 'createdAt', 'updatedAt'
-      ])
-      && isValidId(data.code)
-      && isValidId(data.chantierId)
-      && isStringBounded(data.chantierNumero, 100)
-      && isStringBounded(data.chantierProjet, 250)
-      && isValidId(data.ownerId)
-      && isStringBounded(data.ownerName, 120)
-      && isStringBounded(data.label, 150)
-      && data.active is bool
-      && isStringBounded(data.usedByUid, 128)
-      && data.expiresAt is timestamp
-      && data.createdAt is timestamp
-      && data.updatedAt is timestamp;
+          'code', 'chantierId', 'chantierNumero', 'chantierProjet',
+          'ownerId', 'ownerName', 'label', 'active', 'usedByUid',
+          'expiresAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'chantierId', 'chantierNumero', 'chantierProjet',
+          'ownerId', 'ownerName', 'label', 'active', 'usedByUid',
+          'expiresAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.code)
+        && isValidId(data.chantierId)
+        && isStringBounded(data.chantierNumero, 100)
+        && isStringBounded(data.chantierProjet, 250)
+        && isValidId(data.ownerId)
+        && isStringBounded(data.ownerName, 120)
+        && isStringBounded(data.label, 150)
+        && data.active is bool
+        && isStringBounded(data.usedByUid, 128)
+        && data.expiresAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidChantierShare(data) {
       return data.keys().hasAll([
-        'id', 'chantierId', 'chantierOwnerId', 'inviteCode',
-        'readerUid', 'readerName', 'label', 'revoked',
-        'expiresAt', 'createdAt', 'updatedAt'
-      ])
-      && data.keys().hasOnly([
-        'id', 'chantierId', 'chantierOwnerId', 'inviteCode',
-        'readerUid', 'readerName', 'label', 'revoked',
-        'expiresAt', 'createdAt', 'updatedAt'
-      ])
-      && isValidShareDocId(data.id)
-      && isValidId(data.chantierId)
-      && isValidId(data.chantierOwnerId)
-      && isValidId(data.inviteCode)
-      && isValidId(data.readerUid)
-      && isStringBounded(data.readerName, 120)
-      && isStringBounded(data.label, 150)
-      && data.revoked is bool
-      && data.expiresAt is timestamp
-      && data.createdAt is timestamp
-      && data.updatedAt is timestamp;
+          'id', 'chantierId', 'chantierOwnerId', 'inviteCode',
+          'readerUid', 'readerName', 'label', 'revoked',
+          'expiresAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'chantierId', 'chantierOwnerId', 'inviteCode',
+          'readerUid', 'readerName', 'label', 'revoked',
+          'expiresAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidShareDocId(data.id)
+        && isValidId(data.chantierId)
+        && isValidId(data.chantierOwnerId)
+        && isValidId(data.inviteCode)
+        && isValidId(data.readerUid)
+        && isStringBounded(data.readerName, 120)
+        && isStringBounded(data.label, 150)
+        && data.revoked is bool
+        && data.expiresAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidDossierAccess(data) {
       return data.keys().hasAll([
-        'id', 'code', 'chantierId', 'chantierNumero', 'chantierProjet',
-        'ownerId', 'ownerName', 'active', 'expiresAt', 'createdAt', 'updatedAt'
-      ])
-      && data.keys().hasOnly([
-        'id', 'code', 'chantierId', 'chantierNumero', 'chantierProjet',
-        'ownerId', 'ownerName', 'active', 'expiresAt', 'createdAt', 'updatedAt'
-      ])
-      && isValidShareDocId(data.id)
-      && data.code is string && data.code.size() == 6 && data.code.matches('^[0-9]{6}$')
-      && isValidId(data.chantierId)
-      && isStringBounded(data.chantierNumero, 100)
-      && isStringBounded(data.chantierProjet, 250)
-      && isValidId(data.ownerId)
-      && isStringBounded(data.ownerName, 120)
-      && data.active is bool
-      && data.expiresAt is timestamp
-      && data.createdAt is timestamp
-      && data.updatedAt is timestamp;
+          'id', 'code', 'chantierId', 'chantierNumero', 'chantierProjet',
+          'ownerId', 'ownerName', 'active', 'expiresAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'chantierId', 'chantierNumero', 'chantierProjet',
+          'ownerId', 'ownerName', 'active', 'expiresAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidShareDocId(data.id)
+        && data.code is string && data.code.size() == 6 && data.code.matches('^[0-9]{6}$')
+        && isValidId(data.chantierId)
+        && isStringBounded(data.chantierNumero, 100)
+        && isStringBounded(data.chantierProjet, 250)
+        && isValidId(data.ownerId)
+        && isStringBounded(data.ownerName, 120)
+        && data.active is bool
+        && data.expiresAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
+    // -------------------------------------------------------------------------
+    // Sharing & Membership Helpers (caller guarantees isVerifiedUser())
+    // -------------------------------------------------------------------------
     function hasValidDossierAccess(chantierId, accessCode) {
       return accessCode is string
         && accessCode.size() == 6
@@ -366,53 +368,13 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/chantierShares/$(chantierId + '_' + request.auth.uid)).data.expiresAt > request.time;
     }
 
-    function isEmailInChantierList(data) {
-      return isVerifiedEmail()
-        && 'readerEmails' in data
-        && data.readerEmails is list
-        && request.auth.token.email.lower() in data.readerEmails;
-    }
-
-    function isEmailReaderOfChantier(chantierId) {
-      return isVerifiedEmail()
-        && exists(/databases/$(database)/documents/chantiers/$(chantierId))
-        && isEmailInChantierList(get(/databases/$(database)/documents/chantiers/$(chantierId)).data);
-    }
-
-    function isEmailInJournalList(data) {
-      return isVerifiedEmail()
-        && 'chantierReaderEmails' in data
-        && data.chantierReaderEmails is list
-        && request.auth.token.email.lower() in data.chantierReaderEmails;
-    }
-
-    function isEmailInDelegateList(data) {
-      return isVerifiedEmail()
-        && 'delegateEmails' in data
-        && data.delegateEmails is list
-        && request.auth.token.email.lower() in data.delegateEmails;
-    }
-
-    function isDelegateOfChantier(chantierId) {
-      return isVerifiedEmail()
-        && exists(/databases/$(database)/documents/chantiers/$(chantierId))
-        && isEmailInDelegateList(get(/databases/$(database)/documents/chantiers/$(chantierId)).data);
-    }
-
-    function isEmailInJournalDelegateList(data) {
-      return isVerifiedEmail()
-        && 'chantierDelegateEmails' in data
-        && data.chantierDelegateEmails is list
-        && request.auth.token.email.lower() in data.chantierDelegateEmails;
-    }
-
     // -------------------------------------------------------------------------
     // 1. Preauthorized Emails & Personal Activation Codes
     // -------------------------------------------------------------------------
     match /preauthorized_emails/{emailId} {
       allow get: if isVerifiedUser()
         && isValidEmailId(emailId)
-        && (isAdmin() || emailId == normalizeEmailId(request.auth.token.email));
+        && (isAdminEmail() || emailId == normalizeEmailId(request.auth.token.email));
 
       allow list: if isAdmin();
 
@@ -422,7 +384,7 @@ service cloud.firestore {
         && incoming().id == emailId
         && normalizeEmailId(incoming().email) == emailId
         && incoming().createdBy == request.auth.token.email
-        && incoming().createdAt == request.time;
+        && isServerTimestamp(incoming().createdAt);
 
       allow update: if isAdmin()
         && isValidEmailId(emailId)
@@ -442,7 +404,7 @@ service cloud.firestore {
     match /access_users/{userId} {
       allow get: if isVerifiedUser()
         && isValidId(userId)
-        && (isAdmin() || userId == request.auth.uid);
+        && (isAdminEmail() || userId == request.auth.uid);
 
       allow list: if isAdmin();
 
@@ -450,10 +412,10 @@ service cloud.firestore {
         && isValidId(userId)
         && isValidAccessUser(incoming())
         && incoming().uid == userId
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
+        && isServerTimestamp(incoming().createdAt)
+        && isServerTimestamp(incoming().updatedAt)
         && (
-          isAdmin()
+          isAdminEmail()
           || (userId == request.auth.uid
               && incoming().role == 'user'
               && incoming().email.lower() == request.auth.token.email.lower()
@@ -471,15 +433,13 @@ service cloud.firestore {
         && isValidAccessUser(incoming())
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
+        && isServerTimestamp(incoming().updatedAt)
         && (
-          // Admin can approve, revoke, edit note/code
-          (isAdmin()
+          (isAdminEmail()
             && incoming().role in ['admin', 'user']
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'status', 'note', 'activationCode', 'displayName', 'deviceHint', 'email', 'updatedAt'
             ]))
-          // Colleague already approved: metadata sync only (never self-promote role or alter status)
           || (userId == request.auth.uid
               && existing().status == 'approved'
               && incoming().status == 'approved'
@@ -489,7 +449,6 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'displayName', 'deviceHint', 'email', 'updatedAt'
               ]))
-          // Colleague activating from 'pending' using valid personal code (blocked if existing().status == 'revoked')
           || (userId == request.auth.uid
               && existing().status == 'pending'
               && incoming().status == 'approved'
@@ -501,7 +460,6 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'status', 'activationCode', 'displayName', 'deviceHint', 'note', 'email', 'updatedAt'
               ]))
-          // Colleague remaining pending: device hint sync
           || (userId == request.auth.uid
               && existing().status == 'pending'
               && incoming().status == 'pending'
@@ -516,22 +474,21 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
-    // 3. User Preferences (users/{userId})
+    // 3. User Preferences (users/{userId} + PII isolation)
     // -------------------------------------------------------------------------
     match /users/{userId} {
-      allow get: if isVerifiedUser() && isValidId(userId) && (isAdmin() || userId == request.auth.uid);
-      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow get: if isVerifiedUser() && isValidId(userId) && (isAdminEmail() || userId == request.auth.uid);
+      allow list: if isVerifiedUser() && (isAdminEmail() || resource.data.uid == request.auth.uid);
 
       allow create: if isVerifiedUser()
         && isValidId(userId)
         && isValidUserPublic(incoming())
         && incoming().uid == userId
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && (
-          (isAdmin() && userId == request.auth.uid && incoming().role == 'admin' && incoming().active == true)
-          || (userId == request.auth.uid && incoming().role == 'user' && incoming().active == true)
-        );
+        && userId == request.auth.uid
+        && incoming().active == true
+        && isServerTimestamp(incoming().createdAt)
+        && isServerTimestamp(incoming().updatedAt)
+        && (incoming().role == 'user' || (isAdminEmail() && incoming().role == 'admin'));
 
       allow update: if isVerifiedUser()
         && isValidId(userId)
@@ -539,10 +496,10 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().role == existing().role
-        && incoming().updatedAt == request.time
+        && isServerTimestamp(incoming().updatedAt)
         && (
-          isAdmin()
-          || (isOwner(userId)
+          isAdminEmail()
+          || (userId == request.auth.uid
               && incoming().active == existing().active
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'displayName', 'defaultPrepose', 'defaultHoraireDebut', 'defaultHoraireFin', 'updatedAt'
@@ -552,20 +509,22 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
 
       match /private/{docId} {
-        allow get: if isValidId(userId) && docId == 'info' && (isOwner(userId) || isAdmin());
-        allow list: if isAdmin() || (isVerifiedUser() && userId == request.auth.uid);
+        allow get: if isVerifiedUser() && isValidId(userId) && docId == 'info' && (userId == request.auth.uid || isAdminEmail());
+        allow list: if isVerifiedUser() && (isAdminEmail() || userId == request.auth.uid);
 
-        allow create: if isValidId(userId)
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
           && docId == 'info'
-          && (isOwner(userId) || isAdmin())
+          && (userId == request.auth.uid || isAdminEmail())
           && isValidUserPrivate(incoming())
-          && incoming().updatedAt == request.time;
+          && isServerTimestamp(incoming().updatedAt);
 
-        allow update: if isValidId(userId)
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
           && docId == 'info'
-          && (isOwner(userId) || isAdmin())
+          && (userId == request.auth.uid || isAdminEmail())
           && isValidUserPrivate(incoming())
-          && incoming().updatedAt == request.time
+          && isServerTimestamp(incoming().updatedAt)
           && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
 
         allow delete: if isAdmin() && isValidId(userId) && docId == 'info';
@@ -587,8 +546,8 @@ service cloud.firestore {
         && incoming().active == true
         && incoming().usedByUid == ''
         && incoming().expiresAt > request.time
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
+        && isServerTimestamp(incoming().createdAt)
+        && isServerTimestamp(incoming().updatedAt)
         && exists(/databases/$(database)/documents/chantiers/$(incoming().chantierId))
         && get(/databases/$(database)/documents/chantiers/$(incoming().chantierId)).data.ownerId == request.auth.uid;
 
@@ -599,7 +558,7 @@ service cloud.firestore {
         && incoming().chantierId == existing().chantierId
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
+        && isServerTimestamp(incoming().updatedAt)
         && (
           (existing().ownerId == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'expiresAt', 'label', 'updatedAt']))
@@ -629,8 +588,8 @@ service cloud.firestore {
         && accessId == (incoming().chantierId + '_' + incoming().code)
         && incoming().ownerId == request.auth.uid
         && incoming().expiresAt > request.time
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
+        && isServerTimestamp(incoming().createdAt)
+        && isServerTimestamp(incoming().updatedAt)
         && exists(/databases/$(database)/documents/chantiers/$(incoming().chantierId))
         && get(/databases/$(database)/documents/chantiers/$(incoming().chantierId)).data.ownerId == request.auth.uid;
 
@@ -642,15 +601,13 @@ service cloud.firestore {
         && incoming().chantierId == existing().chantierId
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
+        && isServerTimestamp(incoming().updatedAt)
         && existing().ownerId == request.auth.uid
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'active', 'expiresAt', 'chantierNumero', 'chantierProjet', 'ownerName', 'updatedAt'
         ]);
 
-      allow delete: if isVerifiedActive()
-        && isValidShareDocId(accessId)
-        && existing().ownerId == request.auth.uid;
+      allow delete: if isVerifiedActive() && isValidShareDocId(accessId) && existing().ownerId == request.auth.uid;
     }
 
     match /chantierShares/{shareId} {
@@ -668,10 +625,10 @@ service cloud.firestore {
         && shareId == (incoming().chantierId + '_' + request.auth.uid)
         && incoming().readerUid == request.auth.uid
         && incoming().revoked == false
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
+        && isServerTimestamp(incoming().createdAt)
+        && isServerTimestamp(incoming().updatedAt)
         && (
-          (isVerifiedActive()
+          (isActiveMember()
             && exists(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode))
             && get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.active == true
             && get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.expiresAt > request.time
@@ -693,15 +650,15 @@ service cloud.firestore {
         && incoming().chantierOwnerId == existing().chantierOwnerId
         && incoming().readerUid == existing().readerUid
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
+        && isServerTimestamp(incoming().updatedAt)
         && (
-          (isVerifiedActive()
+          (isActiveMember()
             && existing().chantierOwnerId == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly(['revoked', 'expiresAt', 'label', 'updatedAt']))
           || (existing().readerUid == request.auth.uid
               && incoming().revoked == false
               && (
-                (isVerifiedActive()
+                (isActiveMember()
                   && exists(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode))
                   && get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.active == true
                   && get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.expiresAt > request.time
@@ -721,6 +678,9 @@ service cloud.firestore {
         && existing().chantierOwnerId == request.auth.uid;
     }
 
+    // -------------------------------------------------------------------------
+    // Journal Parent-Gate & Update Helpers (caller guarantees isVerifiedUser())
+    // -------------------------------------------------------------------------
     function isSignedRecordPresent(sig) {
       return sig is map
         && 'verificationId' in sig
@@ -729,51 +689,33 @@ service cloud.firestore {
     }
 
     function isParentChantierOwner(parentData) {
-      return isVerifiedActive()
-        && (
-          ('ownerId' in parentData && parentData.ownerId == request.auth.uid)
-          || (!('ownerId' in parentData) && isAdmin())
-        );
+      return isActiveMember() && (
+        ('ownerId' in parentData && parentData.ownerId == request.auth.uid)
+        || (!('ownerId' in parentData) && isAdminEmail())
+      );
     }
 
-    function canReadJournalWithParent(chantierId, parentData) {
-      return isParentChantierOwner(parentData)
-        || (isVerifiedEmail() && isEmailInDelegateList(parentData))
-        || (isVerifiedEmail() && isEmailInChantierList(parentData))
-        || hasActiveShare(chantierId);
+    function isParentDelegate(parentData) {
+      return 'delegateEmails' in parentData && hasAuthEmailIn(parentData.delegateEmails);
     }
 
-    function canCreateJournalWithParent(chantierId, journalId, parentData) {
-      return isValidJournal(incoming())
-        && incoming().keys().hasAll([
-          'chantierReaderIds', 'authorId', 'authorName', 'status',
-          'tempMatin', 'tempApresMidi', 'sigEntrepreneur',
-          'signatureControleur', 'signatureLecteur', 'createdAt'
-        ])
-        && incoming().id == journalId
-        && incoming().chantierId == chantierId
-        && incoming().authorId == request.auth.uid
-        && incoming().signatureControleur == null
-        && incoming().signatureLecteur == null
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && (
-          isParentChantierOwner(parentData)
-          || (isVerifiedEmail() && isEmailInDelegateList(parentData))
-        )
-        && (
-          ('ownerId' in parentData && incoming().chantierOwnerId == parentData.ownerId)
-          || (!('ownerId' in parentData) && incoming().chantierOwnerId == request.auth.uid)
-        )
-        && (
-          ('readerIds' in parentData && incoming().chantierReaderIds == parentData.readerIds)
-          || (!('readerIds' in parentData) && incoming().chantierReaderIds.size() == 0)
-        );
+    function isParentReader(parentData) {
+      return 'readerEmails' in parentData && hasAuthEmailIn(parentData.readerEmails);
+    }
+
+    function hasNoExistingSignatures() {
+      return (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
+        && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur));
+    }
+
+    function hasNoIncomingSignatures() {
+      return (!('signatureControleur' in incoming()) || incoming().signatureControleur == null)
+        && (!('signatureLecteur' in incoming()) || incoming().signatureLecteur == null);
     }
 
     function isCancellingSpecialJournal() {
-      return incoming().specialType == ''
-        && incoming().status == 'in_progress'
+      return ('specialType' in incoming()) && incoming().specialType == ''
+        && ('status' in incoming()) && incoming().status == 'in_progress'
         && (
           (('specialType' in existing()) && existing().specialType in ['jf', 'jc', 'intemperie', 'standby'])
           || (existing().travaux is list && existing().travaux.size() > 0 && existing().travaux[0] is string
@@ -781,117 +723,108 @@ service cloud.firestore {
         );
     }
 
-    function hasOnlyFullJournalEditKeys() {
-      return incoming().diff(existing()).addedKeys().hasOnly([
-          'id', 'chantierId', 'chantierOwnerId',
-          'status', 'specialType', 'periodStart', 'periodEnd', 'journalNum', 'date', 'horaireDebut', 'horaireFin',
-          'tempMatin', 'tempApresMidi', 'etatAtmo', 'ouvriers',
-          'travaux', 'materiel', 'materiaux', 'essais', 'evenements',
-          'decisions', 'visites', 'sigEntrepreneur', 'preposeSurveillance',
-          'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails',
-          'authorId', 'authorName', 'signatureControleur', 'signatureLecteur', 'createdAt',
-          'updatedAt'
-        ])
-        && incoming().diff(existing()).changedKeys().hasOnly([
-          'id', 'chantierId', 'chantierOwnerId',
-          'status', 'specialType', 'periodStart', 'periodEnd', 'journalNum', 'date', 'horaireDebut', 'horaireFin',
-          'tempMatin', 'tempApresMidi', 'etatAtmo', 'ouvriers',
-          'travaux', 'materiel', 'materiaux', 'essais', 'evenements',
-          'decisions', 'visites', 'sigEntrepreneur', 'preposeSurveillance',
-          'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails',
-          'authorId', 'authorName', 'signatureControleur', 'signatureLecteur', 'createdAt',
-          'updatedAt'
+    function isFullJournalEditKeysOnly() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'id', 'chantierId', 'chantierOwnerId',
+        'status', 'specialType', 'periodStart', 'periodEnd', 'journalNum', 'date', 'horaireDebut', 'horaireFin',
+        'tempMatin', 'tempApresMidi', 'etatAtmo', 'ouvriers',
+        'travaux', 'materiel', 'materiaux', 'essais', 'evenements',
+        'decisions', 'visites', 'sigEntrepreneur', 'preposeSurveillance',
+        'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails',
+        'authorId', 'authorName', 'signatureControleur', 'signatureLecteur', 'createdAt', 'updatedAt'
+      ]);
+    }
+
+    function isPreservingReaderSigOnControleurSign() {
+      return (
+        ('signatureLecteur' in existing()
+          && isSignedRecordPresent(existing().signatureLecteur)
+          && ('signatureLecteur' in incoming()) && incoming().signatureLecteur == existing().signatureLecteur)
+        || ((!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
+            && (!('signatureLecteur' in incoming()) || incoming().signatureLecteur == null))
+      );
+    }
+
+    function canReadJournalWithParent(chantierId, parentData) {
+      return isParentChantierOwner(parentData)
+        || isParentDelegate(parentData)
+        || isParentReader(parentData)
+        || hasActiveShare(chantierId);
+    }
+
+    function canCreateJournalWithParent(parentData) {
+      return (isParentChantierOwner(parentData) || isParentDelegate(parentData))
+        && (
+          ('ownerId' in parentData && incoming().chantierOwnerId == parentData.ownerId)
+          || (!('ownerId' in parentData) && isAdminEmail() && incoming().chantierOwnerId == request.auth.uid)
+        );
+    }
+
+    function isOwnerSigningControleur(parentData) {
+      return isParentChantierOwner(parentData)
+        && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
+        && ('signatureControleur' in incoming()) && incoming().signatureControleur != null
+        && incoming().signatureControleur.signerUid == request.auth.uid
+        && ('status' in incoming()) && incoming().status == 'completed'
+        && isPreservingReaderSigOnControleurSign()
+        && isFullJournalEditKeysOnly();
+    }
+
+    function isDelegateUpdatingUnsigned(parentData) {
+      return isParentDelegate(parentData)
+        && (!('status' in existing()) || existing().status != 'completed' || isCancellingSpecialJournal())
+        && hasNoExistingSignatures()
+        && hasNoIncomingSignatures()
+        && isFullJournalEditKeysOnly();
+    }
+
+    function isDelegateSigningControleur(parentData) {
+      return isParentDelegate(parentData)
+        && 'status' in existing() && existing().status == 'completed'
+        && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
+        && ('signatureControleur' in incoming()) && incoming().signatureControleur != null
+        && incoming().signatureControleur.signerUid == request.auth.uid
+        && ('status' in incoming()) && incoming().status == 'completed'
+        && isPreservingReaderSigOnControleurSign()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'signatureControleur', 'preposeSurveillance', 'updatedAt'
         ]);
     }
 
-    function canUpdateJournalWithParent(chantierId, journalId, parentData) {
-      return isValidJournal(incoming())
-        && incoming().id == journalId
-        && incoming().chantierId == chantierId
-        && (
+    function canUpdateJournalWithParent(chantierId, parentData) {
+      return (
           ('ownerId' in parentData && incoming().chantierOwnerId == parentData.ownerId)
-          || (('chantierOwnerId' in existing()) && isValidId(existing().chantierOwnerId) && incoming().chantierOwnerId == existing().chantierOwnerId)
+          || (!('ownerId' in parentData) && isAdminEmail() && ('chantierOwnerId' in existing()) && isValidId(existing().chantierOwnerId) && incoming().chantierOwnerId == existing().chantierOwnerId)
         )
         && (
           !('authorId' in existing())
           || !isValidId(existing().authorId)
           || incoming().authorId == existing().authorId
-          || (isVerifiedEmail()
-              && isEmailInDelegateList(parentData)
+          || (isParentDelegate(parentData)
               && (!('status' in existing()) || existing().status != 'completed' || isCancellingSpecialJournal())
-              && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
-              && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
-              && incoming().authorId == request.auth.uid)
+              && hasNoExistingSignatures()
+              && ('authorId' in incoming()) && incoming().authorId == request.auth.uid)
         )
-        && (
-          (('createdAt' in existing()) && (existing().createdAt is timestamp) && incoming().createdAt == existing().createdAt)
-          || ((!('createdAt' in existing()) || !(existing().createdAt is timestamp)) && incoming().createdAt == request.time)
-        )
-        && incoming().updatedAt == request.time
         && (
           (isParentChantierOwner(parentData)
-            && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
-            && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
-            && (!('signatureControleur' in incoming()) || incoming().signatureControleur == null)
-            && (!('signatureLecteur' in incoming()) || incoming().signatureLecteur == null)
-            && hasOnlyFullJournalEditKeys())
+            && hasNoExistingSignatures()
+            && hasNoIncomingSignatures()
+            && isFullJournalEditKeysOnly())
+          || isOwnerSigningControleur(parentData)
           || (isParentChantierOwner(parentData)
-              && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
-              && incoming().signatureControleur != null
-              && incoming().signatureControleur.signerUid == request.auth.uid
-              && incoming().status == 'completed'
-              && (
-                ('signatureLecteur' in existing()
-                  && isSignedRecordPresent(existing().signatureLecteur)
-                  && incoming().signatureLecteur == existing().signatureLecteur
-                  && incoming().diff(existing()).affectedKeys().hasOnly([
-                    'signatureControleur', 'status',
-                    'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails',
-                    'authorId', 'authorName', 'createdAt', 'updatedAt'
-                  ]))
-                || ((!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
-                    && (!('signatureLecteur' in incoming()) || incoming().signatureLecteur == null)
-                    && hasOnlyFullJournalEditKeys())
-              ))
-          || (isVerifiedEmail()
-              && isEmailInDelegateList(parentData)
-              && (!('status' in existing()) || existing().status != 'completed' || isCancellingSpecialJournal())
-              && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails', 'updatedAt'
+              ]))
+          || isDelegateUpdatingUnsigned(parentData)
+          || isDelegateSigningControleur(parentData)
+          || ((isParentReader(parentData) || hasActiveShare(chantierId))
+              && 'status' in existing() && existing().status == 'completed'
               && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
-              && (!('signatureControleur' in incoming()) || incoming().signatureControleur == null)
-              && (!('signatureLecteur' in incoming()) || incoming().signatureLecteur == null)
-              && hasOnlyFullJournalEditKeys())
-          || (isVerifiedEmail()
-              && isEmailInDelegateList(parentData)
-              && 'status' in existing()
-              && existing().status == 'completed'
-              && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
-              && incoming().signatureControleur != null
-              && incoming().signatureControleur.signerUid == request.auth.uid
-              && incoming().status == 'completed'
-              && (
-                ('signatureLecteur' in existing()
-                  && isSignedRecordPresent(existing().signatureLecteur)
-                  && incoming().signatureLecteur == existing().signatureLecteur
-                  && incoming().diff(existing()).affectedKeys().hasOnly([
-                    'signatureControleur', 'preposeSurveillance', 'updatedAt'
-                  ]))
-                || ((!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
-                    && (!('signatureLecteur' in incoming()) || incoming().signatureLecteur == null)
-                    && incoming().diff(existing()).affectedKeys().hasOnly([
-                      'signatureControleur', 'preposeSurveillance', 'updatedAt'
-                    ]))
-              ))
-          || (((isVerifiedEmail() && isEmailInChantierList(parentData)) || hasActiveShare(chantierId))
-              && 'status' in existing()
-              && existing().status == 'completed'
-              && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
-              && incoming().signatureLecteur != null
+              && ('signatureLecteur' in incoming()) && incoming().signatureLecteur != null
               && incoming().signatureLecteur.signerUid == request.auth.uid
               && incoming().diff(existing()).affectedKeys().hasOnly(['signatureLecteur', 'updatedAt']))
-          || (isParentChantierOwner(parentData)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails', 'updatedAt']))
           || (hasActiveShare(chantierId)
+              && ('chantierReaderIds' in incoming())
               && (!('chantierReaderIds' in existing()) || incoming().chantierReaderIds.hasAll(existing().chantierReaderIds))
               && (!('chantierReaderIds' in existing()) || incoming().chantierReaderIds.size() <= existing().chantierReaderIds.size() + 1)
               && request.auth.uid in incoming().chantierReaderIds
@@ -906,17 +839,22 @@ service cloud.firestore {
       allow get: if isVerifiedUser()
         && isValidId(chantierId)
         && (
-          (isVerifiedActive() && (resource == null || existing().ownerId == request.auth.uid))
+          (isActiveMember() && (
+            resource == null
+            || ('ownerId' in existing() && existing().ownerId == request.auth.uid)
+            || (!('ownerId' in existing()) && isAdminEmail())
+          ))
           || (resource != null && hasActiveShare(chantierId))
-          || (resource != null && isEmailInChantierList(existing()))
-          || (resource != null && isEmailInDelegateList(existing()))
+          || (resource != null && isParentReader(existing()))
+          || (resource != null && isParentDelegate(existing()))
         );
 
-      allow list: if isVerifiedUser()
-        && (resource.data.ownerId == request.auth.uid
-          || ('readerIds' in resource.data && resource.data.readerIds is list && request.auth.uid in resource.data.readerIds)
-          || isEmailInChantierList(resource.data)
-          || isEmailInDelegateList(resource.data));
+      allow list: if isVerifiedUser() && (
+        resource.data.ownerId == request.auth.uid
+        || ('readerIds' in resource.data && resource.data.readerIds is list && request.auth.uid in resource.data.readerIds)
+        || ('readerEmails' in resource.data && resource.data.readerEmails is list && request.auth.token.email.lower() in resource.data.readerEmails)
+        || ('delegateEmails' in resource.data && resource.data.delegateEmails is list && request.auth.token.email.lower() in resource.data.delegateEmails)
+      );
 
       allow create: if isVerifiedActive()
         && isValidId(chantierId)
@@ -924,8 +862,8 @@ service cloud.firestore {
         && incoming().id == chantierId
         && incoming().ownerId == request.auth.uid
         && incoming().visibility == 'private'
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && isServerTimestamp(incoming().createdAt)
+        && isServerTimestamp(incoming().updatedAt);
 
       allow update: if isVerifiedUser()
         && isValidId(chantierId)
@@ -933,28 +871,17 @@ service cloud.firestore {
         && incoming().id == chantierId
         && (
           (('ownerId' in existing()) && incoming().ownerId == existing().ownerId)
-          || (!('ownerId' in existing()) && incoming().ownerId == request.auth.uid)
+          || (!('ownerId' in existing()) && isAdminEmail() && incoming().ownerId == request.auth.uid)
         )
         && (
           (('createdAt' in existing()) && (existing().createdAt is timestamp) && incoming().createdAt == existing().createdAt)
-          || ((!('createdAt' in existing()) || !(existing().createdAt is timestamp)) && incoming().createdAt == request.time)
+          || ((!('createdAt' in existing()) || !(existing().createdAt is timestamp)) && isServerTimestamp(incoming().createdAt))
         )
-        && incoming().updatedAt == request.time
+        && isServerTimestamp(incoming().updatedAt)
         && (
-          (isVerifiedActive()
-            && (
-              (('ownerId' in existing()) && existing().ownerId == request.auth.uid)
-              || !('ownerId' in existing())
-            )
-            && incoming().diff(existing()).addedKeys().hasOnly([
-              'id', 'ownerId', 'ownerName', 'visibility',
-              'readerIds', 'readerEmails', 'readerAccessCode', 'delegateEmails', 'delegateName',
-              'journalIds', 'pseudo', 'numero', 'projet', 'entrepriseNom', 'entrepriseAdresse',
-              'references', 'adresseChantier', 'horaireDebut', 'horaireFin',
-              'preposeSurveillance', 'postes', 'dateDebut', 'jdtStatus', 'standbySince', 'closedAt', 'standbyPeriods',
-              'createdAt', 'updatedAt'
-            ])
-            && incoming().diff(existing()).changedKeys().hasOnly([
+          (isActiveMember()
+            && (('ownerId' in existing() && existing().ownerId == request.auth.uid) || (!('ownerId' in existing()) && isAdminEmail()))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
               'id', 'ownerId', 'ownerName', 'visibility',
               'readerIds', 'readerEmails', 'readerAccessCode', 'delegateEmails', 'delegateName',
               'journalIds', 'pseudo', 'numero', 'projet', 'entrepriseNom', 'entrepriseAdresse',
@@ -967,7 +894,7 @@ service cloud.firestore {
               && (!('readerIds' in existing()) || incoming().readerIds.size() <= existing().readerIds.size() + 1)
               && request.auth.uid in incoming().readerIds
               && incoming().diff(existing()).affectedKeys().hasOnly(['readerIds', 'updatedAt']))
-          || (isEmailInDelegateList(existing())
+          || (isParentDelegate(existing())
               && (!('journalIds' in existing()) || incoming().journalIds.hasAll(existing().journalIds))
               && incoming().diff(existing()).affectedKeys().hasOnly(['journalIds', 'updatedAt']))
         );
@@ -987,33 +914,46 @@ service cloud.firestore {
             get(/databases/$(database)/documents/chantiers/$(chantierId)).data
           );
 
-        allow list: if isVerifiedUser()
-          && (resource.data.chantierOwnerId == request.auth.uid
-            || ('chantierReaderIds' in resource.data && resource.data.chantierReaderIds is list && request.auth.uid in resource.data.chantierReaderIds)
-            || isEmailInJournalList(resource.data)
-            || isEmailInJournalDelegateList(resource.data));
+        allow list: if isVerifiedUser() && (
+          resource.data.chantierOwnerId == request.auth.uid
+          || ('chantierReaderIds' in resource.data && resource.data.chantierReaderIds is list && request.auth.uid in resource.data.chantierReaderIds)
+          || ('chantierReaderEmails' in resource.data && resource.data.chantierReaderEmails is list && request.auth.token.email.lower() in resource.data.chantierReaderEmails)
+          || ('chantierDelegateEmails' in resource.data && resource.data.chantierDelegateEmails is list && request.auth.token.email.lower() in resource.data.chantierDelegateEmails)
+        );
 
         allow create: if isVerifiedUser()
           && isValidId(chantierId)
           && isValidId(journalId)
+          && isValidJournalBase(incoming())
+          && incoming().id == journalId
+          && incoming().chantierId == chantierId
+          && incoming().authorId == request.auth.uid
+          && hasNoIncomingSignatures()
+          && isServerTimestamp(incoming().createdAt)
+          && isServerTimestamp(incoming().updatedAt)
           && exists(/databases/$(database)/documents/chantiers/$(chantierId))
           && canCreateJournalWithParent(
-            chantierId,
-            journalId,
             get(/databases/$(database)/documents/chantiers/$(chantierId)).data
           );
 
         allow update: if isVerifiedUser()
           && isValidId(chantierId)
           && isValidId(journalId)
+          && isValidJournal(incoming())
+          && incoming().id == journalId
+          && incoming().chantierId == chantierId
+          && (
+            (('createdAt' in existing()) && (existing().createdAt is timestamp) && incoming().createdAt == existing().createdAt)
+            || ((!('createdAt' in existing()) || !(existing().createdAt is timestamp)) && isServerTimestamp(incoming().createdAt))
+          )
+          && isServerTimestamp(incoming().updatedAt)
           && exists(/databases/$(database)/documents/chantiers/$(chantierId))
           && canUpdateJournalWithParent(
             chantierId,
-            journalId,
             get(/databases/$(database)/documents/chantiers/$(chantierId)).data
           );
 
-        allow delete: if isVerifiedActive()
+        allow delete: if isVerifiedUser()
           && isValidId(chantierId)
           && isValidId(journalId)
           && exists(/databases/$(database)/documents/chantiers/$(chantierId))

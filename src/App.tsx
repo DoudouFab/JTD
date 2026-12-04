@@ -157,12 +157,28 @@ function extractFirestoreDiagTag(rawMessage: string): string {
         const diagObj = JSON.parse(errText.slice(diagMarker + 7).trim()) as {
           mode?: string;
           stage?: string;
+          rawCode?: string;
+          privateProbe?: string;
+          parentProbe?: string;
           parentServerExists?: boolean | null;
           chantierOwnerId?: string;
           uid?: string;
+          badKeysCount?: number;
+          sigNulls?: boolean;
+          ouvriersValid?: boolean;
+          horaireOk?: boolean;
+          emailsListsOk?: boolean;
+          journalNumOk?: boolean;
+          allStrListsOk?: boolean;
+          idOk?: boolean;
+          ownerIdOk?: boolean;
+          authorIdOk?: boolean;
         };
         if (diagObj.stage) details.push(String(diagObj.stage));
         else if (diagObj.mode) details.push(String(diagObj.mode));
+        if (diagObj.rawCode) details.push(`code=${String(diagObj.rawCode)}`);
+        if (diagObj.privateProbe) details.push(`probe=${String(diagObj.privateProbe)}`);
+        if (diagObj.parentProbe) details.push(`parentProbe=${String(diagObj.parentProbe)}`);
         if (diagObj.parentServerExists === false) details.push('parent=false');
         if (
           diagObj.chantierOwnerId &&
@@ -170,6 +186,18 @@ function extractFirestoreDiagTag(rawMessage: string): string {
           diagObj.chantierOwnerId !== diagObj.uid
         ) {
           details.push('owner≠uid');
+        }
+        if (typeof diagObj.badKeysCount === 'number' && diagObj.badKeysCount > 0) {
+          details.push(`badKeys=${diagObj.badKeysCount}`);
+        }
+        if (diagObj.sigNulls === false) details.push('sig=false');
+        if (diagObj.ouvriersValid === false) details.push('ouv=false');
+        if (diagObj.horaireOk === false) details.push('horaire=false');
+        if (diagObj.emailsListsOk === false) details.push('emails=false');
+        if (diagObj.journalNumOk === false) details.push('num=false');
+        if (diagObj.allStrListsOk === false) details.push('lists=false');
+        if (diagObj.idOk === false || diagObj.ownerIdOk === false || diagObj.authorIdOk === false) {
+          details.push('ids=false');
         }
       } catch {
         // ignore invalid diag json
@@ -183,6 +211,7 @@ function extractFirestoreDiagTag(rawMessage: string): string {
 }
 
 function formatActionError(err: unknown, fallback: string): string {
+  console.error('ActionError:', fallback, err);
   if (err instanceof Error && err.message) {
     const low = err.message.toLowerCase();
     if (
@@ -202,6 +231,7 @@ function formatActionError(err: unknown, fallback: string): string {
     if (low.includes('offline') || low.includes('unavailable')) {
       return `${fallback} (Appareil hors-ligne ou serveur momentanément indisponible.)`;
     }
+    return `${fallback} (${err.message.slice(0, 160)})`;
   }
   return fallback;
 }
@@ -228,6 +258,10 @@ export default function App() {
   const [journalsByChantierId, setJournalsByChantierId] = useState<
     Record<string, Journal[]>
   >({});
+  const journalsByChantierIdRef = useRef<Record<string, Journal[]>>(
+    journalsByChantierId
+  );
+  journalsByChantierIdRef.current = journalsByChantierId;
   const [refreshingJournals, setRefreshingJournals] = useState(false);
 
   const [view, setView] = useState<ViewMode>('chantiers');
@@ -253,7 +287,9 @@ export default function App() {
     initialKind: 'standby' | 'jc';
   } | null>(null);
   const autoGenCheckedRef = useRef<Set<string>>(new Set());
-  const autoGenBusyRef = useRef(false);
+  const autoGenBusyRef = useRef<Set<string>>(new Set());
+  const autoGenFailedAtRef = useRef<Map<string, number>>(new Map());
+  const pendingDateCreateRef = useRef<Set<string>>(new Set());
 
   // Single-verification signing session & modal state
   const [signingSession, setSigningSession] =
@@ -347,9 +383,12 @@ export default function App() {
         window.clearTimeout(toastTimerRef.current);
       }
       setToast({ message, tone });
-      toastTimerRef.current = window.setTimeout(() => {
-        setToast(null);
-      }, 3400);
+      toastTimerRef.current = window.setTimeout(
+        () => {
+          setToast(null);
+        },
+        tone === 'error' ? 9000 : 3400
+      );
     },
     []
   );
@@ -628,7 +667,12 @@ export default function App() {
           const ch = chantiers.find((c) => c.id === currentChantierId);
           if (ch) {
             void fetchChantierJournauxOnce(ch, user.uid, user.email)
-              .then((list) => setChantierJournals(list))
+              .then((list) => {
+                if (currentChantierRef.current?.id === ch.id) {
+                  setChantierJournals(list);
+                }
+                setJournalsByChantierId((prev) => ({ ...prev, [ch.id]: list }));
+              })
               .catch(() => {});
           }
         }
@@ -776,6 +820,8 @@ export default function App() {
     () => chantiers.find((c) => c.id === currentChantierId) || null,
     [chantiers, currentChantierId]
   );
+  const currentChantierRef = useRef<Chantier | null>(currentChantier);
+  currentChantierRef.current = currentChantier;
 
   // If shared chantier expires or is revoked while open, return safely to Chantiers list
   useEffect(() => {
@@ -824,16 +870,21 @@ export default function App() {
       const startAnchor =
         rawStartAnchor < floorIso ? floorIso : rawStartAnchor;
 
+      const recentFailAt = autoGenFailedAtRef.current.get(chantier.id) || 0;
+      if (recentFailAt && Date.now() - recentFailAt < 30000) {
+        return existingList;
+      }
+
       const checkKey = `${chantier.id}|${startAnchor}|${effectiveUpper}|${chantier.jdtStatus || 'active'}|${(chantier.standbyPeriods || []).length}`;
       if (
         autoGenCheckedRef.current.has(checkKey) ||
-        autoGenBusyRef.current
+        autoGenBusyRef.current.has(chantier.id)
       ) {
         return existingList;
       }
 
       autoGenCheckedRef.current.add(checkKey);
-      autoGenBusyRef.current = true;
+      autoGenBusyRef.current.add(chantier.id);
 
       try {
         const coveredDates = new Set<string>();
@@ -939,13 +990,16 @@ export default function App() {
           targetUser
         );
 
+        autoGenFailedAtRef.current.delete(chantier.id);
         const merged = [...sortedAsc, ...created].sort(
           (a, b) =>
             (a.date || '').localeCompare(b.date || '') ||
             a.journalNum - b.journalNum
         );
         setCachedJournals(chantier.id, merged);
-        setChantierJournals(merged);
+        if (currentChantierRef.current?.id === chantier.id) {
+          setChantierJournals(merged);
+        }
         setJournalsByChantierId((prev) => ({
           ...prev,
           [chantier.id]: merged,
@@ -959,8 +1013,8 @@ export default function App() {
         return merged;
       } catch (err) {
         console.error('ensureDailyJournalsUpToToday error:', err);
-        // Allow retry if generation failed partway
         autoGenCheckedRef.current.delete(checkKey);
+        autoGenFailedAtRef.current.set(chantier.id, Date.now());
         if (typeof navigator === 'undefined' || navigator.onLine) {
           notify(
             formatActionError(
@@ -972,7 +1026,7 @@ export default function App() {
         }
         return existingList;
       } finally {
-        autoGenBusyRef.current = false;
+        autoGenBusyRef.current.delete(chantier.id);
       }
     },
     [notify, profile]
@@ -986,24 +1040,29 @@ export default function App() {
       autoGenerate = false
     ) => {
       setRefreshingJournals(true);
+      let loadedList: Journal[] | null = null;
       try {
-        let list = await fetchChantierJournauxOnce(
+        loadedList = await fetchChantierJournauxOnce(
           chantier,
           targetUser.uid,
           targetUser.email
         );
-        setChantierJournals(list);
-        setJournalsByChantierId((prev) => ({ ...prev, [chantier.id]: list }));
-        if (autoGenerate) {
-          list = await ensureDailyJournalsUpToToday(chantier, list, targetUser);
+        if (currentChantierRef.current?.id === chantier.id) {
+          setChantierJournals(loadedList);
         }
+        setJournalsByChantierId((prev) => ({
+          ...prev,
+          [chantier.id]: loadedList!,
+        }));
         if (!silent) {
           notify('Journaux actualisés.', 'success');
         }
       } catch (err) {
         const cached = getCachedJournals(chantier.id);
-        if (cached) {
+        if (cached && currentChantierRef.current?.id === chantier.id) {
           setChantierJournals(cached);
+        }
+        if (cached) {
           setJournalsByChantierId((prev) => ({
             ...prev,
             [chantier.id]: cached,
@@ -1021,6 +1080,10 @@ export default function App() {
       } finally {
         setRefreshingJournals(false);
       }
+
+      if (autoGenerate && loadedList) {
+        void ensureDailyJournalsUpToToday(chantier, loadedList, targetUser);
+      }
     },
     [ensureDailyJournalsUpToToday, notify]
   );
@@ -1036,24 +1099,25 @@ export default function App() {
 
   // Load selected Chantier's journals (cache-first + 1 on-demand fetch when opening chantier)
   useEffect(() => {
+    const ch = currentChantierRef.current;
     if (
       !user ||
       (!user.emailVerified && !isGoogleAccount(user)) ||
-      !currentChantier
+      !currentChantierId ||
+      !ch
     ) {
       setChantierJournals([]);
       return;
     }
 
-    const cached = getCachedJournals(currentChantier.id);
-    if (cached) {
-      setChantierJournals(cached);
-    }
+    const cached =
+      journalsByChantierIdRef.current[ch.id] || getCachedJournals(ch.id) || [];
+    setChantierJournals(cached);
 
     if (typeof navigator === 'undefined' || navigator.onLine) {
-      void refreshJournalsFromCloud(currentChantier, user, true, true);
+      void refreshJournalsFromCloud(ch, user, true, true);
     }
-  }, [user, currentChantier, refreshJournalsFromCloud]);
+  }, [user, currentChantierId, refreshJournalsFromCloud]);
 
   // Keep editingJournalDraft synced when opening a journal
   useEffect(() => {
@@ -1837,8 +1901,8 @@ export default function App() {
 
   const handleOpenTodayJournal = async (ch: Chantier) => {
     if (!user) return;
-    await flushPendingJournalSave();
-    setCurrentChantierId(ch.id);
+    updatePendingChantierId(null);
+    await flushPendingJournalSave().catch(() => {});
 
     let list = journalsByChantierId[ch.id] || getCachedJournals(ch.id) || [];
     if (!list.length && (typeof navigator === 'undefined' || navigator.onLine)) {
@@ -1858,6 +1922,7 @@ export default function App() {
     const todayMatches = sortedAsc.filter((j) => j.date === today);
     if (todayMatches.length > 0) {
       const target = todayMatches[todayMatches.length - 1];
+      setCurrentChantierId(ch.id);
       setChantierJournals(sortedAsc);
       setEditingJournalDraft(target);
       setCurrentJournalId(target.id);
@@ -1867,7 +1932,9 @@ export default function App() {
     }
 
     if (!canAuthorOnChantier(ch, user) || ch.jdtStatus === 'archived') {
+      setCurrentChantierId(ch.id);
       setChantierJournals(sortedAsc);
+      setCurrentJournalId(null);
       setView('chantier');
       return;
     }
@@ -1878,10 +1945,16 @@ export default function App() {
       (/^\d{4}-\d{2}-\d{2}$/.test(startBound) && today < startBound) ||
       (/^\d{4}-\d{2}-\d{2}$/.test(closeBound) && today > closeBound)
     ) {
+      setCurrentChantierId(ch.id);
       setChantierJournals(sortedAsc);
+      setCurrentJournalId(null);
       setView('chantier');
       return;
     }
+
+    const lockKey = `${ch.id}|${today}`;
+    if (pendingDateCreateRef.current.has(lockKey)) return;
+    pendingDateCreateRef.current.add(lockKey);
 
     const maxNum = sortedAsc.reduce((m, j) => Math.max(m, j.journalNum || 0), 0);
     const prevJournal = sortedAsc.length > 0 ? sortedAsc[sortedAsc.length - 1] : null;
@@ -1889,16 +1962,26 @@ export default function App() {
 
     try {
       await saveJournalCloud(newJ, ch, user);
+      autoGenFailedAtRef.current.delete(ch.id);
       const nextList = [...sortedAsc, newJ];
       setChantierJournals(nextList);
       setJournalsByChantierId((prev) => ({ ...prev, [ch.id]: nextList }));
       setCachedJournals(ch.id, nextList);
+      setCurrentChantierId(ch.id);
       setEditingJournalDraft(newJ);
       setCurrentJournalId(newJ.id);
       setView('journal');
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     } catch (err) {
+      autoGenFailedAtRef.current.set(ch.id, Date.now());
       notify(formatActionError(err, 'Impossible de créer le journal du jour.'), 'error');
+      setChantierJournals(sortedAsc);
+      setCurrentChantierId(ch.id);
+      setCurrentJournalId(null);
+      setView('chantier');
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    } finally {
+      pendingDateCreateRef.current.delete(lockKey);
     }
   };
 
@@ -2364,6 +2447,10 @@ export default function App() {
       return;
     }
 
+    const lockKey = `${ch.id}|${iso}`;
+    if (pendingDateCreateRef.current.has(lockKey)) return;
+    pendingDateCreateRef.current.add(lockKey);
+
     const sorted = [...chantierJournals].sort(
       (a, b) =>
         (b.date || '').localeCompare(a.date || '') ||
@@ -2399,6 +2486,8 @@ export default function App() {
         formatActionError(err, 'Impossible de créer la page pour ce jour.'),
         'error'
       );
+    } finally {
+      pendingDateCreateRef.current.delete(lockKey);
     }
   };
 
@@ -2457,7 +2546,6 @@ export default function App() {
           autoGenCheckedRef.current.delete(k);
         }
       }
-      await ensureDailyJournalsUpToToday(saved, chantierJournals, user);
       notify(
         clean
           ? `Ordre de commencer enregistré (${fmtDateFR(clean)}).`
@@ -2502,7 +2590,6 @@ export default function App() {
           autoGenCheckedRef.current.delete(k);
         }
       }
-      await ensureDailyJournalsUpToToday(saved, chantierJournals, user);
       notify(
         clean
           ? `Date de clôture du chantier enregistrée (${fmtDateFR(clean)}).`
@@ -2743,7 +2830,14 @@ export default function App() {
       window.clearTimeout(saveTimerRef.current);
     }
     saveTimerRef.current = window.setTimeout(() => {
-      void flushPendingJournalSave().catch(() => {});
+      void flushPendingJournalSave().catch((err) => {
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          notify(
+            formatActionError(err, 'Échec de la sauvegarde du journal.'),
+            'error'
+          );
+        }
+      });
     }, 350);
   };
 
@@ -3265,6 +3359,7 @@ export default function App() {
             <button
               type="button"
               onClick={async () => {
+                updatePendingChantierId(null);
                 await flushPendingJournalSave();
                 setView('chantiers');
                 setCurrentJournalId(null);
@@ -3287,6 +3382,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={async () => {
+                  updatePendingChantierId(null);
                   await flushPendingJournalSave();
                   setView('chantiers');
                   setCurrentJournalId(null);
@@ -3388,7 +3484,8 @@ export default function App() {
                       key={tabCh.id}
                       type="button"
                       onClick={async () => {
-                        await flushPendingJournalSave();
+                        updatePendingChantierId(null);
+                        await flushPendingJournalSave().catch(() => {});
                         setCurrentChantierId(tabCh.id);
                         setCurrentJournalId(null);
                         setView('chantier');
@@ -3452,6 +3549,7 @@ export default function App() {
               migratingLocal={migratingLocal}
               onMigrateLocal={handleMigrateLocal}
               onSelectChantier={(id) => {
+                updatePendingChantierId(null);
                 setCurrentChantierId(id);
                 setView('chantier');
                 window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -3501,10 +3599,12 @@ export default function App() {
                 notify('Session de vérification réinitialisée.');
               }}
               onSelectChantier={(id) => {
+                updatePendingChantierId(null);
                 setCurrentChantierId(id);
                 window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
               }}
               onBack={() => {
+                updatePendingChantierId(null);
                 setView('chantiers');
                 setCurrentChantierId(null);
               }}

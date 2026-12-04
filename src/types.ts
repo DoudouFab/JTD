@@ -1,7 +1,4 @@
-export const ADMIN_EMAILS = [
-  'pirquinfabien@gmail.com',
-  'fabien.pirquin@inasep.be',
-] as const;
+export const ADMIN_EMAILS = ['pirquinfabien@gmail.com'] as const;
 export const DEFAULT_ADMIN_EMAIL = 'pirquinfabien@gmail.com';
 export const APP_SIGNATURE = 'F. Pirquin';
 
