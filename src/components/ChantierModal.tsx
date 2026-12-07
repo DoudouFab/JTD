@@ -216,12 +216,19 @@ export function ChantierModal({
     setErrorMsg(null);
     const avenantDetail =
       parsed.avenantsCount > 0 ? ` (dont ${parsed.avenantsCount} avenant(s))` : '';
-    const markedCount = Object.keys(parsed.delaisSync.joursMarques).length;
+    const vals = Object.values(parsed.delaisSync.joursMarques);
+    const congeCount = vals.filter((v) => v === 'conge').length;
+    const intempCount = vals.filter((v) => v === 'intemperie').length;
+    const ferieCount = vals.filter((v) => v === 'ferie').length;
     const arretCount = parsed.delaisSync.arrets.length;
+    const delaisParts = [
+      arretCount > 0 ? `${arretCount} staté(s)` : '',
+      congeCount > 0 ? `${congeCount} congé(s)` : '',
+      intempCount > 0 ? `${intempCount} intempérie(s)` : '',
+      ferieCount > 0 ? `${ferieCount} férié(s)` : '',
+    ].filter(Boolean);
     const delaisDetail =
-      markedCount > 0 || arretCount > 0
-        ? ` · Délais : ${arretCount} période(s) statée(s), ${markedCount} jour(s) marqué(s)`
-        : '';
+      delaisParts.length > 0 ? ` · Délais : ${delaisParts.join(', ')}` : '';
     onNotify(
       `Project-Controler importé : ${parsed.filledCount} info(s) · ${parsed.postes.length} poste(s)${avenantDetail}${delaisDetail}.`,
       parsed.filledCount > 0 || parsed.postes.length > 0 ? 'success' : 'default'
@@ -784,7 +791,7 @@ export function ChantierModal({
 
           {pendingDelaisSync &&
             (pendingDelaisSync.arrets.length > 0 ||
-              Object.keys(pendingDelaisSync.joursMarques).length > 0) && (
+            Object.keys(pendingDelaisSync.joursMarques).length > 0 ? (
               <div className="px-3.5 py-2.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-950 space-y-1">
                 <div className="font-bold flex items-center gap-1.5">
                   <FileJson className="w-4 h-4 text-[#0a5b9c] shrink-0" />
@@ -813,7 +820,12 @@ export function ChantierModal({
                   JDT existant).
                 </div>
               </div>
-            )}
+            ) : (
+              <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                Fichier Project-Controler analysé : aucun congé, intempérie,
+                jour férié ou arrêt trouvé dans ce JSON.
+              </div>
+            ))}
 
           {errorMsg && (
             <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800">

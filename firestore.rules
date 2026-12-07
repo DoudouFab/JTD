@@ -691,7 +691,7 @@ service cloud.firestore {
     function isParentChantierOwner(parentData) {
       return isActiveMember() && (
         ('ownerId' in parentData && parentData.ownerId == request.auth.uid)
-        || (!('ownerId' in parentData) && isAdminEmail())
+        || isAdminEmail()
       );
     }
 
@@ -724,7 +724,16 @@ service cloud.firestore {
     }
 
     function isFullJournalEditKeysOnly() {
-      return incoming().diff(existing()).affectedKeys().hasOnly([
+      return incoming().diff(existing()).addedKeys().hasOnly([
+        'id', 'chantierId', 'chantierOwnerId',
+        'status', 'specialType', 'periodStart', 'periodEnd', 'journalNum', 'date', 'horaireDebut', 'horaireFin',
+        'tempMatin', 'tempApresMidi', 'etatAtmo', 'ouvriers',
+        'travaux', 'materiel', 'materiaux', 'essais', 'evenements',
+        'decisions', 'visites', 'sigEntrepreneur', 'preposeSurveillance',
+        'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails',
+        'authorId', 'authorName', 'signatureControleur', 'signatureLecteur', 'createdAt', 'updatedAt'
+      ])
+      && incoming().diff(existing()).changedKeys().hasOnly([
         'id', 'chantierId', 'chantierOwnerId',
         'status', 'specialType', 'periodStart', 'periodEnd', 'journalNum', 'date', 'horaireDebut', 'horaireFin',
         'tempMatin', 'tempApresMidi', 'etatAtmo', 'ouvriers',
@@ -755,8 +764,8 @@ service cloud.firestore {
     function canCreateJournalWithParent(parentData) {
       return (isParentChantierOwner(parentData) || isParentDelegate(parentData))
         && (
-          ('ownerId' in parentData && incoming().chantierOwnerId == parentData.ownerId)
-          || (!('ownerId' in parentData) && isAdminEmail() && incoming().chantierOwnerId == request.auth.uid)
+          ('ownerId' in parentData && isValidId(parentData.ownerId) && incoming().chantierOwnerId == parentData.ownerId)
+          || ((!('ownerId' in parentData) || !isValidId(parentData.ownerId)) && isAdminEmail() && incoming().chantierOwnerId == request.auth.uid)
         );
     }
 
@@ -766,8 +775,7 @@ service cloud.firestore {
         && ('signatureControleur' in incoming()) && incoming().signatureControleur != null
         && incoming().signatureControleur.signerUid == request.auth.uid
         && ('status' in incoming()) && incoming().status == 'completed'
-        && isPreservingReaderSigOnControleurSign()
-        && isFullJournalEditKeysOnly();
+        && isPreservingReaderSigOnControleurSign();
     }
 
     function isDelegateUpdatingUnsigned(parentData) {
@@ -791,44 +799,52 @@ service cloud.firestore {
         ]);
     }
 
+    function canOwnerUpdateJournal(parentData) {
+      return isParentChantierOwner(parentData) && (
+        (hasNoExistingSignatures() && hasNoIncomingSignatures())
+        || isOwnerSigningControleur(parentData)
+        || incoming().diff(existing()).affectedKeys().hasOnly([
+          'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails', 'updatedAt'
+        ])
+      );
+    }
+
+    function canShareReaderUpdateJournal(chantierId, parentData) {
+      return (isParentReader(parentData) || hasActiveShare(chantierId)) && (
+        ('status' in existing() && existing().status == 'completed'
+          && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
+          && ('signatureLecteur' in incoming()) && incoming().signatureLecteur != null
+          && incoming().signatureLecteur.signerUid == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['signatureLecteur', 'updatedAt']))
+        || (hasActiveShare(chantierId)
+          && ('chantierReaderIds' in incoming())
+          && (!('chantierReaderIds' in existing()) || incoming().chantierReaderIds.hasAll(existing().chantierReaderIds))
+          && (!('chantierReaderIds' in existing()) || incoming().chantierReaderIds.size() <= existing().chantierReaderIds.size() + 1)
+          && request.auth.uid in incoming().chantierReaderIds
+          && incoming().diff(existing()).affectedKeys().hasOnly(['chantierReaderIds', 'updatedAt']))
+      );
+    }
+
     function canUpdateJournalWithParent(chantierId, parentData) {
       return (
-          ('ownerId' in parentData && incoming().chantierOwnerId == parentData.ownerId)
-          || (!('ownerId' in parentData) && isAdminEmail() && ('chantierOwnerId' in existing()) && isValidId(existing().chantierOwnerId) && incoming().chantierOwnerId == existing().chantierOwnerId)
+          ('ownerId' in parentData && isValidId(parentData.ownerId) && incoming().chantierOwnerId == parentData.ownerId)
+          || ((!('ownerId' in parentData) || !isValidId(parentData.ownerId)) && isAdminEmail() && ('chantierOwnerId' in existing()) && isValidId(existing().chantierOwnerId) && incoming().chantierOwnerId == existing().chantierOwnerId)
         )
         && (
           !('authorId' in existing())
           || !isValidId(existing().authorId)
           || incoming().authorId == existing().authorId
+          || isAdminEmail()
           || (isParentDelegate(parentData)
               && (!('status' in existing()) || existing().status != 'completed' || isCancellingSpecialJournal())
               && hasNoExistingSignatures()
               && ('authorId' in incoming()) && incoming().authorId == request.auth.uid)
         )
         && (
-          (isParentChantierOwner(parentData)
-            && hasNoExistingSignatures()
-            && hasNoIncomingSignatures()
-            && isFullJournalEditKeysOnly())
-          || isOwnerSigningControleur(parentData)
-          || (isParentChantierOwner(parentData)
-              && incoming().diff(existing()).affectedKeys().hasOnly([
-                'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails', 'updatedAt'
-              ]))
+          canOwnerUpdateJournal(parentData)
           || isDelegateUpdatingUnsigned(parentData)
           || isDelegateSigningControleur(parentData)
-          || ((isParentReader(parentData) || hasActiveShare(chantierId))
-              && 'status' in existing() && existing().status == 'completed'
-              && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
-              && ('signatureLecteur' in incoming()) && incoming().signatureLecteur != null
-              && incoming().signatureLecteur.signerUid == request.auth.uid
-              && incoming().diff(existing()).affectedKeys().hasOnly(['signatureLecteur', 'updatedAt']))
-          || (hasActiveShare(chantierId)
-              && ('chantierReaderIds' in incoming())
-              && (!('chantierReaderIds' in existing()) || incoming().chantierReaderIds.hasAll(existing().chantierReaderIds))
-              && (!('chantierReaderIds' in existing()) || incoming().chantierReaderIds.size() <= existing().chantierReaderIds.size() + 1)
-              && request.auth.uid in incoming().chantierReaderIds
-              && incoming().diff(existing()).affectedKeys().hasOnly(['chantierReaderIds', 'updatedAt']))
+          || canShareReaderUpdateJournal(chantierId, parentData)
         );
     }
 
@@ -842,7 +858,7 @@ service cloud.firestore {
           (isActiveMember() && (
             resource == null
             || ('ownerId' in existing() && existing().ownerId == request.auth.uid)
-            || (!('ownerId' in existing()) && isAdminEmail())
+            || isAdminEmail()
           ))
           || (resource != null && hasActiveShare(chantierId))
           || (resource != null && isParentReader(existing()))
@@ -851,6 +867,7 @@ service cloud.firestore {
 
       allow list: if isVerifiedUser() && (
         resource.data.ownerId == request.auth.uid
+        || isAdminEmail()
         || ('readerIds' in resource.data && resource.data.readerIds is list && request.auth.uid in resource.data.readerIds)
         || ('readerEmails' in resource.data && resource.data.readerEmails is list && request.auth.token.email.lower() in resource.data.readerEmails)
         || ('delegateEmails' in resource.data && resource.data.delegateEmails is list && request.auth.token.email.lower() in resource.data.delegateEmails)
@@ -880,15 +897,7 @@ service cloud.firestore {
         && isServerTimestamp(incoming().updatedAt)
         && (
           (isActiveMember()
-            && (('ownerId' in existing() && existing().ownerId == request.auth.uid) || (!('ownerId' in existing()) && isAdminEmail()))
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'id', 'ownerId', 'ownerName', 'visibility',
-              'readerIds', 'readerEmails', 'readerAccessCode', 'delegateEmails', 'delegateName',
-              'journalIds', 'pseudo', 'numero', 'projet', 'entrepriseNom', 'entrepriseAdresse',
-              'references', 'adresseChantier', 'horaireDebut', 'horaireFin',
-              'preposeSurveillance', 'postes', 'dateDebut', 'jdtStatus', 'standbySince', 'closedAt', 'standbyPeriods',
-              'createdAt', 'updatedAt'
-            ]))
+            && (('ownerId' in existing() && existing().ownerId == request.auth.uid) || isAdminEmail()))
           || (hasActiveShare(chantierId)
               && (!('readerIds' in existing()) || incoming().readerIds.hasAll(existing().readerIds))
               && (!('readerIds' in existing()) || incoming().readerIds.size() <= existing().readerIds.size() + 1)
@@ -901,8 +910,7 @@ service cloud.firestore {
 
       allow delete: if isVerifiedActive()
         && isValidId(chantierId)
-        && 'ownerId' in existing()
-        && existing().ownerId == request.auth.uid;
+        && (('ownerId' in existing() && existing().ownerId == request.auth.uid) || isAdminEmail());
 
       match /journaux/{journalId} {
         allow get: if isVerifiedUser()
@@ -916,6 +924,7 @@ service cloud.firestore {
 
         allow list: if isVerifiedUser() && (
           resource.data.chantierOwnerId == request.auth.uid
+          || isAdminEmail()
           || ('chantierReaderIds' in resource.data && resource.data.chantierReaderIds is list && request.auth.uid in resource.data.chantierReaderIds)
           || ('chantierReaderEmails' in resource.data && resource.data.chantierReaderEmails is list && request.auth.token.email.lower() in resource.data.chantierReaderEmails)
           || ('chantierDelegateEmails' in resource.data && resource.data.chantierDelegateEmails is list && request.auth.token.email.lower() in resource.data.chantierDelegateEmails)

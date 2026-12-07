@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Calendar,
   Check,
   CheckCheck,
   CheckCircle2,
@@ -446,10 +447,12 @@ export function JournalEditorView({
           <button
             type="button"
             onClick={onBack}
-            className="min-h-[42px] min-w-[42px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm flex items-center gap-1.5 cursor-pointer shrink-0"
+            title="Revenir au calendrier annuel du chantier"
+            className="min-h-[42px] px-3 rounded-xl border border-[#0a5b9c]/30 bg-[#0a5b9c]/[0.06] hover:bg-[#0a5b9c] hover:text-white text-[#0a5b9c] font-bold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span className="hidden sm:inline">Retour</span>
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <Calendar className="w-4 h-4 shrink-0" />
+            <span>Calendrier</span>
           </button>
           <div className="min-w-0">
             <div className="text-xs font-mono font-semibold text-[#0a5b9c] truncate flex items-center gap-2">
@@ -560,6 +563,15 @@ export function JournalEditorView({
       {/* Horizontal Date Tabs (JJ/MM/AA) across pages in this dossier */}
       {allJournals.length > 0 && onSelectJournal && (
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+          <button
+            type="button"
+            onClick={onBack}
+            title="Afficher la vue calendrier annuel du chantier"
+            className="min-h-[34px] px-3 rounded-lg border border-[#0a5b9c]/35 bg-[#0a5b9c]/[0.07] hover:bg-[#0a5b9c] hover:text-white text-[#0a5b9c] text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <Calendar className="w-3.5 h-3.5 shrink-0" />
+            <span>Calendrier annuel</span>
+          </button>
           {[...allJournals]
             .sort(
               (a, b) =>

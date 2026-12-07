@@ -3,6 +3,7 @@ import {
   Archive,
   ArchiveRestore,
   Building2,
+  Calendar,
   CalendarClock,
   CalendarOff,
   Check,
@@ -468,39 +469,72 @@ export function ChantiersView({
           className="mt-2.5 pt-2 border-t border-slate-100 space-y-1.5"
           onClick={(e) => e.stopPropagation()}
         >
-          {canAuthor && !isArchived && (
+          {canAuthor && !isArchived ? (
             <div className="space-y-1">
               {!isStandby ? (
-                <button
-                  type="button"
-                  onClick={() => onOpenTodayJournal(ch)}
-                  className={`w-full h-7 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
-                    isTodayDone
-                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                      : 'bg-[#0a5b9c] hover:bg-[#063f6e] text-white'
-                  }`}
-                >
-                  {summary.journalCount === 0 ? (
-                    'Ouvrir N° 1'
-                  ) : isTodayDone ? (
-                    <>
-                      <Check className="w-3 h-3 stroke-[3]" />
-                      <span>Voir</span>
-                    </>
-                  ) : (
-                    'Rédiger'
-                  )}
-                </button>
+                <div className="flex flex-wrap gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onSelectChantier(ch.id)}
+                    title="Ouvrir le calendrier annuel et le suivi du chantier"
+                    className="flex-1 min-w-[82px] h-7 px-1.5 rounded-lg bg-[#0a5b9c] hover:bg-[#063f6e] text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Calendar className="w-3 h-3 shrink-0" />
+                    <span>Calendrier</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenTodayJournal(ch)}
+                    title="Accéder directement à la page du jour"
+                    className={`flex-1 min-w-[82px] h-7 px-1.5 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                      isTodayDone
+                        ? 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
+                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                    }`}
+                  >
+                    {summary.journalCount === 0 ? (
+                      'Page N° 1'
+                    ) : isTodayDone ? (
+                      <>
+                        <Check className="w-3 h-3 stroke-[3] shrink-0" />
+                        <span>Aujourd&apos;hui</span>
+                      </>
+                    ) : (
+                      'Rédiger'
+                    )}
+                  </button>
+                </div>
               ) : isOwner ? (
+                <div className="flex flex-wrap gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onSelectChantier(ch.id)}
+                    title="Ouvrir le calendrier annuel du chantier"
+                    className="flex-1 min-w-[82px] h-7 px-1.5 rounded-lg bg-[#0a5b9c] hover:bg-[#063f6e] text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Calendar className="w-3 h-3 shrink-0" />
+                    <span>Calendrier</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenResumeModal(ch)}
+                    className="flex-1 min-w-[82px] h-7 px-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Play className="w-3 h-3 shrink-0 text-[#0a5b9c]" />
+                    <span>Reprendre</span>
+                  </button>
+                </div>
+              ) : (
                 <button
                   type="button"
-                  onClick={() => onOpenResumeModal(ch)}
-                  className="w-full h-7 px-2 rounded-lg bg-[#0a5b9c] hover:bg-[#063f6e] text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                  onClick={() => onSelectChantier(ch.id)}
+                  title="Ouvrir le calendrier annuel du chantier"
+                  className="w-full h-7 px-2 rounded-lg border border-[#0a5b9c]/35 bg-[#0a5b9c]/[0.07] hover:bg-[#0a5b9c] hover:text-white text-[#0a5b9c] text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
                 >
-                  <Play className="w-3 h-3 shrink-0" />
-                  Reprendre
+                  <Calendar className="w-3 h-3 shrink-0" />
+                  <span>Calendrier</span>
                 </button>
-              ) : null}
+              )}
 
               {isOwner && !isStandby && (
                 <div className="flex items-center gap-1">
@@ -538,6 +572,16 @@ export function ChantiersView({
                 </div>
               )}
             </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onSelectChantier(ch.id)}
+              title="Ouvrir le calendrier annuel du chantier"
+              className="w-full h-7 px-2 rounded-lg border border-[#0a5b9c]/35 bg-[#0a5b9c]/[0.07] hover:bg-[#0a5b9c] hover:text-white text-[#0a5b9c] text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <Calendar className="w-3 h-3 shrink-0" />
+              <span>Calendrier</span>
+            </button>
           )}
 
           <div className="flex items-center justify-between gap-1">

@@ -496,9 +496,11 @@ export function AnnualCalendarView({
       {/* Calendar Grid */}
       <div
         className={
-          viewMode === 'month'
+          viewMode === 'month' || monthIndices.length === 1
             ? 'max-w-xl mx-auto'
-            : 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4'
+            : monthIndices.length === 2
+              ? 'grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-4xl mx-auto'
+              : 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4'
         }
       >
         {monthIndices.map((mIdx) => {

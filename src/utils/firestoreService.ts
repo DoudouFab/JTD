@@ -88,6 +88,33 @@ function clampStrList(
   return val.slice(0, maxItems).map((item) => clampStr(item, maxItemLen));
 }
 
+const utf8Encoder =
+  typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
+function measureUtf8Bytes(text: string): number {
+  if (utf8Encoder) return utf8Encoder.encode(text).length;
+  return text.length * 2;
+}
+
+function clampStrListUtf8(
+  val: unknown,
+  maxItems: number,
+  maxItemLen: number,
+  maxTotalBytes: number
+): string[] {
+  if (!Array.isArray(val)) return [];
+  const out: string[] = [];
+  let usedBytes = 0;
+  for (let i = 0; i < val.length && out.length < maxItems; i += 1) {
+    const s = clampStr(val[i], maxItemLen);
+    const itemBytes = measureUtf8Bytes(s) + 8;
+    if (out.length > 0 && usedBytes + itemBytes > maxTotalBytes) break;
+    out.push(s);
+    usedBytes += itemBytes;
+  }
+  return out;
+}
+
 export function clampEmailList(val: unknown, maxItems = 3): string[] {
   if (!Array.isArray(val)) return [];
   const seen = new Set<string>();
@@ -924,10 +951,14 @@ function sanitizeChantierPayload(
     delegateEmails,
     delegateName,
     readerAccessCode,
-    journalIds: clampStrList(
-      (ch as Chantier & { journalIds?: string[] }).journalIds || [],
-      1000,
-      128
+    journalIds: Array.from(
+      new Set(
+        clampStrList(
+          (ch as Chantier & { journalIds?: string[] }).journalIds || [],
+          1000,
+          128
+        ).filter((jid) => isValidFirestoreIdValue(jid))
+      )
     ),
     pseudo,
     numero: clampStr(ch.numero, 100),
@@ -939,7 +970,7 @@ function sanitizeChantierPayload(
     horaireDebut: clampStr(ch.horaireDebut || '07:30', 20),
     horaireFin: clampStr(ch.horaireFin || '16:30', 20),
     preposeSurveillance: clampStr(ch.preposeSurveillance, 150),
-    postes: clampStrList(ch.postes, 2000, 350),
+    postes: clampStrListUtf8(ch.postes, 1950, 340, 560_000),
     dateDebut,
     jdtStatus,
     standbySince,
@@ -1161,9 +1192,13 @@ export async function fetchChantierJournauxOnce(
   try {
     const docMap = new Map<string, Record<string, unknown>>();
 
-    if (chantier.ownerId === userId) {
+    const canQueryAsOwner =
+      chantier.ownerId === userId ||
+      (isAdminEmail(auth.currentUser?.email) &&
+        isValidFirestoreIdValue(chantier.ownerId));
+    if (canQueryAsOwner) {
       const snap = await getDocsFromServer(
-        query(col, where('chantierOwnerId', '==', userId))
+        query(col, where('chantierOwnerId', '==', chantier.ownerId || userId))
       );
       snap.docs.forEach((d) => docMap.set(d.id, d.data()));
     } else {
@@ -1451,6 +1486,16 @@ export async function saveChantierCloud(
       ? generateDossierPinCode()
       : '');
 
+  let diagInfo: Record<string, unknown> = {
+    cId: id,
+    uid: user.uid,
+    email: user.email || '',
+    emailVerified: user.emailVerified,
+    hadOwnerId: Boolean(chantier.ownerId),
+    chantierOwnerId: chantier.ownerId || '',
+    stage: 'init',
+  };
+
   try {
     const pseudo = clampStr(chantier.pseudo || '', 80);
     const dateDebut = clampStr(chantier.dateDebut || '', 20);
@@ -1458,9 +1503,102 @@ export async function saveChantierCloud(
     const standbySince = clampStr(chantier.standbySince || '', 20);
     const closedAt = clampStr(chantier.closedAt || '', 20);
     const standbyPeriods = sanitizeStandbyPeriods(chantier.standbyPeriods);
+    const safePostes = clampStrListUtf8(chantier.postes, 1950, 340, 560_000);
+    const postesBytes = safePostes.reduce(
+      (sum, item) => sum + measureUtf8Bytes(item) + 8,
+      0
+    );
+
+    diagInfo = {
+      ...diagInfo,
+      postesLen: safePostes.length,
+      postesBytes,
+      standbyLen: standbyPeriods.length,
+      readerEmailsLen: readerEmails.length,
+      delegateEmailsLen: delegateEmails.length,
+      readerAccessCodeOk: /^$|^[0-9]{6}$/.test(readerAccessCode),
+    };
+
+    const writeFullSanitizedChantier = async (
+      rawServer: Record<string, unknown> | null
+    ): Promise<Chantier> => {
+      const validCreatedAt =
+        rawServer && isFirestoreTimestamp(rawServer.createdAt)
+          ? rawServer.createdAt
+          : undefined;
+      const serverOwnerId =
+        rawServer && isValidFirestoreIdValue(rawServer.ownerId)
+          ? rawServer.ownerId
+          : user.uid;
+      const serverReaderIds =
+        rawServer && Array.isArray(rawServer.readerIds)
+          ? rawServer.readerIds.map(String)
+          : chantier.readerIds || [];
+      const serverJournalIds =
+        rawServer && Array.isArray(rawServer.journalIds)
+          ? rawServer.journalIds.map(String)
+          : (chantier as Chantier & { journalIds?: string[] }).journalIds || [];
+      const cleanPayload = sanitizeChantierPayload(
+        {
+          ...chantier,
+          id,
+          postes: safePostes,
+          readerIds: serverReaderIds,
+          readerEmails,
+          delegateEmails,
+          delegateName,
+          readerAccessCode,
+          pseudo,
+          dateDebut,
+          jdtStatus,
+          standbySince,
+          closedAt,
+          standbyPeriods,
+          journalIds: serverJournalIds,
+        } as Chantier,
+        serverOwnerId,
+        ownerName,
+        !validCreatedAt,
+        validCreatedAt
+      );
+      const keys = Object.keys(cleanPayload);
+      const badKeys = keys.filter((k) => !ALLOWED_CHANTIER_KEYS.has(k));
+      diagInfo = {
+        ...diagInfo,
+        mode: validCreatedAt ? 'update' : 'create',
+        stage: 'write_full_sanitized',
+        chantierOwnerId: cleanPayload.ownerId,
+        hasValidCreatedAt: Boolean(validCreatedAt),
+        keysCount: keys.length,
+        badKeysCount: badKeys.length,
+      };
+      await setDoc(ref, cleanPayload);
+      const savedCleaned: Chantier = {
+        ...chantier,
+        id,
+        ownerId: serverOwnerId,
+        ownerName,
+        visibility: 'private',
+        readerIds: cleanPayload.readerIds,
+        readerEmails,
+        delegateEmails,
+        delegateName,
+        readerAccessCode,
+        pseudo,
+        postes: safePostes,
+        dateDebut,
+        jdtStatus,
+        standbySince,
+        closedAt,
+        standbyPeriods,
+      };
+      await syncDossierAccessGrant(savedCleaned, user, ownerName, readerAccessCode);
+      return savedCleaned;
+    };
 
     let existingSnap: Awaited<ReturnType<typeof getDocPreferServer>> | null = null;
     if (chantier.ownerId) {
+      diagInfo = { ...diagInfo, stage: 'get_existing' };
       try {
         existingSnap = await getDocPreferServer(ref);
       } catch (snapErr) {
@@ -1475,6 +1613,7 @@ export async function saveChantierCloud(
         {
           ...chantier,
           id,
+          postes: safePostes,
           readerEmails,
           delegateEmails,
           delegateName,
@@ -1490,7 +1629,37 @@ export async function saveChantierCloud(
         ownerName,
         true
       );
-      await setDoc(ref, payload);
+      const keys = Object.keys(payload);
+      const badKeys = keys.filter((k) => !ALLOWED_CHANTIER_KEYS.has(k));
+      diagInfo = {
+        ...diagInfo,
+        mode: 'create',
+        stage: 'create_set',
+        chantierOwnerId: payload.ownerId,
+        keysCount: keys.length,
+        badKeysCount: badKeys.length,
+      };
+
+      try {
+        await setDoc(ref, payload);
+      } catch (createErr) {
+        const code = (createErr as { code?: string })?.code || '';
+        if (code === 'permission-denied') {
+          diagInfo = { ...diagInfo, stage: 'create_recover_check' };
+          const liveSnap = await getDocFromServer(ref).catch(() => null);
+          const liveData = liveSnap?.exists() ? liveSnap.data() : null;
+          if (
+            liveData &&
+            (!liveData.ownerId ||
+              liveData.ownerId === user.uid ||
+              isAdminEmail(user.email))
+          ) {
+            return await writeFullSanitizedChantier(liveData);
+          }
+        }
+        throw createErr;
+      }
+
       const savedNew: Chantier = {
         ...chantier,
         id,
@@ -1503,6 +1672,7 @@ export async function saveChantierCloud(
         delegateName,
         readerAccessCode,
         pseudo,
+        postes: safePostes,
         dateDebut,
         jdtStatus,
         standbySince,
@@ -1517,67 +1687,8 @@ export async function saveChantierCloud(
 
     const serverChData = existingSnap?.exists() ? existingSnap.data() : null;
     const isOwner =
-      (serverChData?.ownerId || chantier.ownerId) === user.uid;
-
-    const writeFullSanitizedChantier = async (
-      rawServer: Record<string, unknown> | null
-    ): Promise<Chantier> => {
-      const validCreatedAt =
-        rawServer && isFirestoreTimestamp(rawServer.createdAt)
-          ? rawServer.createdAt
-          : undefined;
-      const serverReaderIds =
-        rawServer && Array.isArray(rawServer.readerIds)
-          ? rawServer.readerIds.map(String)
-          : chantier.readerIds || [];
-      const serverJournalIds =
-        rawServer && Array.isArray(rawServer.journalIds)
-          ? rawServer.journalIds.map(String)
-          : (chantier as Chantier & { journalIds?: string[] }).journalIds || [];
-      const cleanPayload = sanitizeChantierPayload(
-        {
-          ...chantier,
-          id,
-          readerIds: serverReaderIds,
-          readerEmails,
-          delegateEmails,
-          delegateName,
-          readerAccessCode,
-          pseudo,
-          dateDebut,
-          jdtStatus,
-          standbySince,
-          closedAt,
-          standbyPeriods,
-          journalIds: serverJournalIds,
-        } as Chantier,
-        user.uid,
-        ownerName,
-        !validCreatedAt,
-        validCreatedAt
-      );
-      await setDoc(ref, cleanPayload);
-      const savedCleaned: Chantier = {
-        ...chantier,
-        id,
-        ownerId: user.uid,
-        ownerName,
-        visibility: 'private',
-        readerIds: cleanPayload.readerIds,
-        readerEmails,
-        delegateEmails,
-        delegateName,
-        readerAccessCode,
-        pseudo,
-        dateDebut,
-        jdtStatus,
-        standbySince,
-        closedAt,
-        standbyPeriods,
-      };
-      await syncDossierAccessGrant(savedCleaned, user, ownerName, readerAccessCode);
-      return savedCleaned;
-    };
+      (serverChData?.ownerId || chantier.ownerId) === user.uid ||
+      isAdminEmail(user.email);
 
     if (
       serverChData &&
@@ -1603,7 +1714,7 @@ export async function saveChantierCloud(
       horaireDebut: clampStr(chantier.horaireDebut || '07:30', 20),
       horaireFin: clampStr(chantier.horaireFin || '16:30', 20),
       preposeSurveillance: clampStr(chantier.preposeSurveillance, 150),
-      postes: clampStrList(chantier.postes, 2000, 350),
+      postes: safePostes,
       dateDebut,
       jdtStatus,
       standbySince,
@@ -1612,15 +1723,29 @@ export async function saveChantierCloud(
       updatedAt: serverTimestamp(),
     };
 
+    diagInfo = {
+      ...diagInfo,
+      mode: 'update',
+      stage: 'update_patch',
+      isOwner,
+      serverExists: Boolean(existingSnap?.exists()),
+      serverOwnerId: typeof serverChData?.ownerId === 'string' ? serverChData.ownerId : '',
+      hasCreatedAtTs: isFirestoreTimestamp(serverChData?.createdAt),
+    };
+
     try {
       await updateDoc(ref, updateFields);
 
       // Sync chantierReaderEmails & chantierDelegateEmails across all existing journals
       try {
+        const ownerQueryId =
+          (typeof serverChData?.ownerId === 'string' && serverChData.ownerId) ||
+          chantier.ownerId ||
+          user.uid;
         const jSnap = await getDocs(
           query(
             collection(db, 'chantiers', id, 'journaux'),
-            where('chantierOwnerId', '==', user.uid)
+            where('chantierOwnerId', '==', ownerQueryId)
           )
         );
         const docsToSync = jSnap.docs.filter((d) => {
@@ -1652,10 +1777,14 @@ export async function saveChantierCloud(
         // Non-fatal if offline; new journals will read chantier.readerEmails / delegateEmails
       }
 
+      const resolvedOwnerId =
+        (typeof serverChData?.ownerId === 'string' && serverChData.ownerId) ||
+        chantier.ownerId ||
+        user.uid;
       const savedExisting: Chantier = {
         ...chantier,
         id,
-        ownerId: chantier.ownerId,
+        ownerId: resolvedOwnerId,
         ownerName,
         visibility: 'private',
         readerIds: chantier.readerIds || [],
@@ -1664,6 +1793,7 @@ export async function saveChantierCloud(
         delegateName,
         readerAccessCode,
         pseudo,
+        postes: safePostes,
         dateDebut,
         jdtStatus,
         standbySince,
@@ -1678,16 +1808,43 @@ export async function saveChantierCloud(
         return await writeFullSanitizedChantier(null);
       }
       if (code === 'permission-denied' && isOwner) {
+        diagInfo = { ...diagInfo, stage: 'update_recover' };
         const liveSnap = await getDocFromServer(ref).catch(() => null);
         const liveData = liveSnap?.exists() ? liveSnap.data() : serverChData;
-        if (!liveData || !liveData.ownerId || liveData.ownerId === user.uid) {
+        if (
+          !liveData ||
+          !liveData.ownerId ||
+          liveData.ownerId === user.uid ||
+          isAdminEmail(user.email)
+        ) {
           return await writeFullSanitizedChantier(liveData || null);
         }
       }
       throw updateErr;
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `chantiers/${id}`);
+    const errCode = (error as { code?: string })?.code || '';
+    const baseMsg = error instanceof Error ? error.message : String(error);
+    diagInfo = {
+      ...diagInfo,
+      rawCode: errCode || 'unknown',
+      rawMsg: baseMsg.slice(0, 180),
+    };
+    if (errCode === 'permission-denied' && user.email) {
+      const privateProbe = await setDoc(
+        doc(db, 'users', user.uid, 'private', 'info'),
+        {
+          email: clampStr(user.email.trim().toLowerCase(), 200),
+          updatedAt: serverTimestamp(),
+        }
+      )
+        .then(() => 'ok')
+        .catch((probeErr) => (probeErr as { code?: string })?.code || String(probeErr));
+      diagInfo = { ...diagInfo, privateProbe };
+    }
+    console.error('saveChantierCloud diag:', JSON.stringify(diagInfo));
+    const enriched = new Error(`${baseMsg} | diag=${JSON.stringify(diagInfo)}`);
+    handleFirestoreError(enriched, OperationType.WRITE, `chantiers/${id}`);
   }
 }
 
@@ -2025,7 +2182,9 @@ async function resolveLiveParentChantier(
     } else if (
       allowAutoCreateParent &&
       user &&
-      (!chantier.ownerId || chantier.ownerId === user.uid)
+      (!chantier.ownerId ||
+        chantier.ownerId === user.uid ||
+        isAdminEmail(user.email))
     ) {
       try {
         const savedParent = await saveChantierCloud(
@@ -2247,7 +2406,8 @@ export async function saveJournalCloud(
 
     const serverData = snap.data();
     const isOwner =
-      (serverData?.chantierOwnerId || chantier.ownerId) === user.uid;
+      (serverData?.chantierOwnerId || chantier.ownerId) === user.uid ||
+      isAdminEmail(user.email);
     const hasCtrlSig =
       serverData?.signatureControleur != null &&
       typeof serverData.signatureControleur === 'object' &&
@@ -2276,15 +2436,24 @@ export async function saveJournalCloud(
           String((serverData?.travaux as string[] | undefined)?.[0] || '')
         ));
 
+    const extraServerKeys = Object.keys(serverData || {}).filter(
+      (k) => !ALLOWED_JOURNAL_KEYS.has(k)
+    );
     diagInfo = {
       ...diagInfo,
       mode: 'update',
+      stage: 'update_init',
       isOwner,
+      chantierOwnerId:
+        typeof serverData?.chantierOwnerId === 'string'
+          ? serverData.chantierOwnerId
+          : chantier.ownerId || '',
       hasPendingWrites: snap.metadata.hasPendingWrites,
       serverStatus: serverData?.status,
       serverSpecialType: serverData?.specialType,
       cancellingSpecial,
       hasCreatedAtTs: isFirestoreTimestamp(serverData?.createdAt),
+      extraKeysCount: extraServerKeys.length,
     };
 
     if (hasCtrlSig || hasReaderSig) {
@@ -2300,7 +2469,8 @@ export async function saveJournalCloud(
     }
 
     const writeFullSanitizedJournal = async (
-      rawServer: Record<string, unknown>
+      rawServer: Record<string, unknown>,
+      stageLabel: string
     ): Promise<void> => {
       const resolvedParent = await resolveLiveParentChantier(
         chantier,
@@ -2337,6 +2507,88 @@ export async function saveJournalCloud(
         !validCreatedAt,
         validCreatedAt
       );
+      const cleanKeys = Object.keys(cleanPayload);
+      const badKeys = cleanKeys.filter((k) => !ALLOWED_JOURNAL_KEYS.has(k));
+      const rawExtraKeys = Object.keys(rawServer).filter(
+        (k) => !ALLOWED_JOURNAL_KEYS.has(k)
+      );
+      diagInfo = {
+        ...diagInfo,
+        stage: stageLabel,
+        chantierOwnerId: cleanPayload.chantierOwnerId,
+        parentServerExists: resolvedParent.serverExists,
+        parentServerReadErr: resolvedParent.serverReadErr,
+        parentServerOwnerId: resolvedParent.serverOwnerId || '',
+        rawServerOwnerId: resolvedParent.rawServerOwnerId,
+        existingOwnerId:
+          typeof rawServer.chantierOwnerId === 'string'
+            ? rawServer.chantierOwnerId
+            : `<${typeof rawServer.chantierOwnerId}>`,
+        existingAuthorId:
+          typeof rawServer.authorId === 'string'
+            ? rawServer.authorId
+            : `<${typeof rawServer.authorId}>`,
+        hasCreatedAtTs: Boolean(validCreatedAt),
+        extraKeysCount: rawExtraKeys.length,
+        badKeysCount: badKeys.length,
+        sigNulls:
+          cleanPayload.signatureControleur === null &&
+          cleanPayload.signatureLecteur === null,
+        ouvriersValid:
+          Array.isArray(cleanPayload.ouvriers) &&
+          (cleanPayload.ouvriers.length === 0 ||
+            (typeof cleanPayload.ouvriers[0] === 'object' &&
+              cleanPayload.ouvriers[0] !== null)),
+        horaireOk:
+          typeof cleanPayload.horaireDebut === 'string' &&
+          cleanPayload.horaireDebut.length <= 20 &&
+          typeof cleanPayload.horaireFin === 'string' &&
+          cleanPayload.horaireFin.length <= 20,
+        emailsListsOk:
+          isBoundedStringArray(cleanPayload.chantierReaderEmails, 3) &&
+          isBoundedStringArray(cleanPayload.chantierDelegateEmails, 3),
+        readerIdsOk:
+          isBoundedStringArray(cleanPayload.chantierReaderIds, 25) &&
+          cleanPayload.chantierReaderIds.every((idVal) => isValidFirestoreIdValue(idVal)),
+        journalNumOk:
+          typeof cleanPayload.journalNum === 'number' &&
+          Number.isFinite(cleanPayload.journalNum) &&
+          cleanPayload.journalNum >= 1 &&
+          cleanPayload.journalNum <= 99999,
+        scalarsOk:
+          typeof cleanPayload.authorName === 'string' &&
+          cleanPayload.authorName.length <= 120 &&
+          typeof cleanPayload.preposeSurveillance === 'string' &&
+          cleanPayload.preposeSurveillance.length <= 150 &&
+          (cleanPayload.status === 'in_progress' || cleanPayload.status === 'completed') &&
+          ['', 'standby', 'jc', 'jf', 'intemperie'].includes(cleanPayload.specialType) &&
+          typeof cleanPayload.periodStart === 'string' &&
+          cleanPayload.periodStart.length <= 20 &&
+          typeof cleanPayload.periodEnd === 'string' &&
+          cleanPayload.periodEnd.length <= 20 &&
+          typeof cleanPayload.date === 'string' &&
+          cleanPayload.date.length <= 20 &&
+          typeof cleanPayload.tempMatin === 'string' &&
+          cleanPayload.tempMatin.length <= 20 &&
+          typeof cleanPayload.tempApresMidi === 'string' &&
+          cleanPayload.tempApresMidi.length <= 20 &&
+          typeof cleanPayload.sigEntrepreneur === 'string' &&
+          cleanPayload.sigEntrepreneur.length <= 150,
+        allStrListsOk:
+          isBoundedStringArray(cleanPayload.etatAtmo, 20) &&
+          isBoundedStringArray(cleanPayload.travaux, 200) &&
+          isBoundedStringArray(cleanPayload.materiel, 200) &&
+          isBoundedStringArray(cleanPayload.materiaux, 200) &&
+          isBoundedStringArray(cleanPayload.essais, 200) &&
+          isBoundedStringArray(cleanPayload.evenements, 200) &&
+          isBoundedStringArray(cleanPayload.decisions, 200) &&
+          isBoundedStringArray(cleanPayload.visites, 200),
+        idOk:
+          isValidFirestoreIdValue(cleanPayload.id) &&
+          isValidFirestoreIdValue(cleanPayload.chantierId),
+        ownerIdOk: isValidFirestoreIdValue(cleanPayload.chantierOwnerId),
+        authorIdOk: isValidFirestoreIdValue(cleanPayload.authorId),
+      };
       await setDoc(ref, cleanPayload);
     };
 
@@ -2345,7 +2597,7 @@ export async function saveJournalCloud(
       isOwner &&
       serverJournalNeedsSchemaCleanup(serverData, cId, jId)
     ) {
-      await writeFullSanitizedJournal(serverData);
+      await writeFullSanitizedJournal(serverData, 'schema_cleanup_set');
       return;
     }
 
@@ -2402,6 +2654,7 @@ export async function saveJournalCloud(
     }
 
     try {
+      diagInfo = { ...diagInfo, stage: 'update_patch' };
       await updateDoc(ref, updatePayload);
     } catch (updateErr) {
       const code = (updateErr as { code?: string })?.code || '';
@@ -2422,6 +2675,7 @@ export async function saveJournalCloud(
             authorName,
             true
           );
+          diagInfo = { ...diagInfo, stage: 'update_recover_create' };
           await setDoc(ref, payload);
           return;
         }
@@ -2442,7 +2696,7 @@ export async function saveJournalCloud(
           freshData &&
           (isOwner || status !== 'completed' || cancellingSpecial)
         ) {
-          await writeFullSanitizedJournal(freshData);
+          await writeFullSanitizedJournal(freshData, 'update_recover_full_set');
           return;
         }
       }
@@ -2474,14 +2728,22 @@ export async function saveJournalCloud(
         .then(() => 'ok')
         .catch((probeErr) => (probeErr as { code?: string })?.code || String(probeErr));
       let parentProbe = 'skip';
-      if ((diagInfo.chantierOwnerId || chantier.ownerId) === user.uid) {
+      if ((diagInfo.chantierOwnerId || chantier.ownerId) === user.uid || isAdminEmail(user.email)) {
         parentProbe = await updateDoc(doc(db, 'chantiers', cId), {
           updatedAt: serverTimestamp(),
         })
           .then(() => 'ok')
           .catch((probeErr) => (probeErr as { code?: string })?.code || String(probeErr));
       }
-      diagInfo = { ...diagInfo, privateProbe, parentProbe };
+      let journalNoopProbe = 'skip';
+      if (diagInfo.mode === 'update') {
+        journalNoopProbe = await updateDoc(ref, {
+          updatedAt: serverTimestamp(),
+        })
+          .then(() => 'ok')
+          .catch((probeErr) => (probeErr as { code?: string })?.code || String(probeErr));
+      }
+      diagInfo = { ...diagInfo, privateProbe, parentProbe, journalNoopProbe };
     }
     console.error('saveJournalCloud diag:', JSON.stringify(diagInfo));
     const enriched = new Error(`${baseMsg} | diag=${JSON.stringify(diagInfo)}`);
@@ -2507,16 +2769,27 @@ export async function saveJournalsBatchCloud(
     true
   );
   if (resolvedParent.serverExists === false && !resolvedParent.autoHealedParent) {
+    const batchDiag = {
+      cId,
+      uid: user.uid,
+      emailVerified: user.emailVerified,
+      stage: 'batch_parent_missing',
+      entriesCount: entries.length,
+      parentServerExists: resolvedParent.serverExists,
+      parentReadErr: resolvedParent.serverReadErr,
+      rawServerOwnerId: resolvedParent.rawServerOwnerId,
+    };
+    console.error('saveJournalsBatchCloud diag:', JSON.stringify(batchDiag));
     handleFirestoreError(
       new Error(
-        `Missing or insufficient permissions (parentMissing=true; ${resolvedParent.serverReadErr || 'chantier absent sur Firestore'})`
+        `Missing or insufficient permissions (${resolvedParent.serverReadErr || 'chantier absent sur Firestore'}) | diag=${JSON.stringify(batchDiag)}`
       ),
       OperationType.CREATE,
       `chantiers/${cId}/journaux`
     );
   }
   const liveChantier = resolvedParent.chantier;
-  const isOwner = liveChantier.ownerId === user.uid;
+  const isOwner = liveChantier.ownerId === user.uid || isAdminEmail(user.email);
   const authorName =
     user.displayName || user.email?.split('@')[0] || 'Utilisateur';
 
@@ -2548,8 +2821,22 @@ export async function saveJournalsBatchCloud(
         true
       );
       if (!isValidCreatePayload(payload)) {
+        const badKeysCount = Object.keys(payload).filter(
+          (k) => !ALLOWED_JOURNAL_KEYS.has(k)
+        ).length;
+        const payloadDiag = {
+          cId,
+          jId,
+          uid: user.uid,
+          stage: 'batch_invalid_payload',
+          badKeysCount,
+          chantierOwnerId: payload.chantierOwnerId,
+          authorId: payload.authorId,
+        };
         handleFirestoreError(
-          new Error(`Payload journal invalide avant envoi (${cId}/${jId})`),
+          new Error(
+            `Payload journal invalide avant envoi (${cId}/${jId}) | diag=${JSON.stringify(payloadDiag)}`
+          ),
           OperationType.CREATE,
           `chantiers/${cId}/journaux/${jId}`
         );
@@ -2598,33 +2885,22 @@ export async function saveJournalsBatchCloud(
     }
   }
 
-  for (let i = 0; i < batchItems.length; i += 4) {
-    const chunk = batchItems.slice(i, i + 4);
-    const batch = writeBatch(db);
-    for (const item of chunk) {
-      batch.set(doc(db, 'chantiers', cId, 'journaux', item.jId), item.payload);
-    }
+  for (const item of batchItems) {
     try {
-      await batch.commit();
+      await setDoc(doc(db, 'chantiers', cId, 'journaux', item.jId), item.payload);
     } catch (err) {
-      console.warn('saveJournalsBatchCloud batch fallback:', err);
-      if (!chunk.length) {
-        handleFirestoreError(err, OperationType.WRITE, `chantiers/${cId}/journaux`);
-      }
-      // Fallback per-item via saveJournalCloud if batch hits any edge case on one document
-      for (const item of chunk) {
-        const matched = entries.find(
-          (e) => sanitizeDocId(e.journal.id) === item.jId
+      console.warn('saveJournalsBatchCloud single-doc fallback:', err);
+      const matched = entries.find(
+        (e) => sanitizeDocId(e.journal.id) === item.jId
+      );
+      if (!matched) {
+        handleFirestoreError(
+          err,
+          OperationType.WRITE,
+          `chantiers/${cId}/journaux/${item.jId}`
         );
-        if (!matched) {
-          handleFirestoreError(
-            err,
-            OperationType.WRITE,
-            `chantiers/${cId}/journaux/${item.jId}`
-          );
-        }
-        await saveJournalCloud(matched.journal, liveChantier, user);
       }
+      await saveJournalCloud(matched.journal, liveChantier, user);
     }
   }
 
@@ -2754,7 +3030,8 @@ export async function signJournalPageCloud(
 
     const serverData = serverSnap.data();
     const isOwner =
-      (serverData.chantierOwnerId || chantier?.ownerId) === user?.uid;
+      (serverData.chantierOwnerId || chantier?.ownerId) === user?.uid ||
+      isAdminEmail(user?.email);
     diagInfo = {
       ...diagInfo,
       serverExists: true,
@@ -3429,60 +3706,111 @@ export async function importLocalDbToCloud(
     user.displayName || user.email?.split('@')[0] || 'Utilisateur';
   let importedChantiers = 0;
   let importedJournaux = 0;
+  const processedChantierIds = new Set<string>();
 
   for (const ch of localDb.chantiers) {
-    const cId = sanitizeDocId(ch.id);
-    if (existingIds.has(cId)) continue;
+    const origChId = String(ch.id || '');
+    const sanitizedOrigId = sanitizeDocId(origChId);
+    if (existingIds.has(sanitizedOrigId)) continue;
 
-    const childJournals = localDb.journaux.filter((j) => j.chantierId === ch.id);
-    const childJournalIds = childJournals.map((j) => sanitizeDocId(j.id));
-
-    const cRef = doc(db, 'chantiers', cId);
-    const cPayload = sanitizeChantierPayload(
-      { ...ch, id: cId, visibility: 'private', readerIds: [] },
-      user.uid,
-      ownerName,
-      true
-    );
-    cPayload.journalIds = childJournalIds.slice(0, 1000);
-
-    try {
-      await setDoc(cRef, cPayload);
-      importedChantiers += 1;
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, `chantiers/${cId}`);
+    let targetCId = sanitizedOrigId;
+    while (processedChantierIds.has(targetCId) || existingIds.has(targetCId)) {
+      targetCId = sanitizeDocId(uid());
     }
 
-    for (let i = 0; i < childJournals.length; i += 350) {
-      const batch = writeBatch(db);
-      for (const j of childJournals.slice(i, i + 350)) {
-        const jId = sanitizeDocId(j.id);
-        const jRef = doc(db, 'chantiers', cId, 'journaux', jId);
-        const jPayload = sanitizeJournalPayload(
-          { ...j, id: jId, chantierId: cId },
-          {
-            ...ch,
-            id: cId,
-            ownerId: user.uid,
-            visibility: 'private',
-            readerIds: [],
-          },
-          user.uid,
-          ownerName,
-          true
-        );
-        batch.set(jRef, jPayload);
-        importedJournaux += 1;
+    let collisionRemapped = targetCId !== sanitizedOrigId;
+    let existingServerOwnerId: string | undefined;
+
+    try {
+      const serverSnap = await getDocFromServer(doc(db, 'chantiers', targetCId));
+      if (serverSnap.exists()) {
+        const serverOwner = serverSnap.data()?.ownerId;
+        if (
+          typeof serverOwner === 'string' &&
+          serverOwner &&
+          serverOwner !== user.uid &&
+          !isAdminEmail(user.email)
+        ) {
+          targetCId = sanitizeDocId(uid());
+          collisionRemapped = true;
+        } else {
+          existingServerOwnerId =
+            typeof serverOwner === 'string' && serverOwner ? serverOwner : user.uid;
+        }
       }
-      try {
-        await batch.commit();
-      } catch (error) {
-        handleFirestoreError(
-          error,
-          OperationType.WRITE,
-          `chantiers/${cId}/journaux`
-        );
+    } catch (probeErr) {
+      const code = (probeErr as { code?: string })?.code || '';
+      if (code === 'permission-denied') {
+        targetCId = sanitizeDocId(uid());
+        collisionRemapped = true;
       }
+    }
+
+    processedChantierIds.add(targetCId);
+
+    const rawChildJournals = localDb.journaux.filter(
+      (j) =>
+        j.chantierId === origChId ||
+        sanitizeDocId(j.chantierId) === sanitizedOrigId
+    );
+
+    const seenJIds = new Set<string>();
+    const preparedJournals: Journal[] = [];
+    for (const j of rawChildJournals) {
+      let targetJId = collisionRemapped ? sanitizeDocId(uid()) : sanitizeDocId(j.id);
+      while (seenJIds.has(targetJId)) {
+        targetJId = sanitizeDocId(uid());
+      }
+      seenJIds.add(targetJId);
+      preparedJournals.push({
+        ...j,
+        id: targetJId,
+        chantierId: targetCId,
+        chantierOwnerId: existingServerOwnerId || user.uid,
+        authorId: user.uid,
+        authorName: j.authorName || ownerName,
+        status: j.status === 'completed' ? 'completed' : 'in_progress',
+        specialType:
+          j.specialType === 'standby' ||
+          j.specialType === 'jc' ||
+          j.specialType === 'jf' ||
+          j.specialType === 'intemperie'
+            ? j.specialType
+            : '',
+        journalNum: Math.max(1, Math.min(99999, Number(j.journalNum) || 1)),
+        signatureControleur: null,
+        signatureLecteur: null,
+      });
+    }
+
+    const chantierToSave: Chantier & { journalIds?: string[] } = {
+      ...ch,
+      id: targetCId,
+      ownerId: existingServerOwnerId,
+      ownerName,
+      visibility: 'private',
+      readerIds: [],
+      readerEmails: clampEmailList(ch.readerEmails || [], 3),
+      delegateEmails: clampEmailList(ch.delegateEmails || [], 3),
+      delegateName: clampStr(ch.delegateName || '', 150),
+      journalIds: Array.from(seenJIds).slice(0, 1000),
+    };
+
+    const savedChantier = await saveChantierCloud(chantierToSave, user);
+    importedChantiers += 1;
+
+    if (preparedJournals.length > 0) {
+      const mode: 'create' | 'update' =
+        collisionRemapped || !existingServerOwnerId ? 'create' : 'update';
+      const batchEntries = preparedJournals.map((j) => ({
+        journal: {
+          ...j,
+          chantierOwnerId: savedChantier.ownerId || user.uid,
+        },
+        mode,
+      }));
+      await saveJournalsBatchCloud(batchEntries, savedChantier, user);
+      importedJournaux += preparedJournals.length;
     }
   }
 

@@ -115,7 +115,16 @@ export interface ProjectControlerImportResult {
 
 const MAX_POSTES = 1950;
 const MAX_POSTE_LEN = 340;
+const MAX_POSTES_UTF8_BYTES = 620_000;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const utf8Encoder =
+  typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
+function utf8ByteLen(text: string): number {
+  if (utf8Encoder) return utf8Encoder.encode(text).length;
+  return text.length * 2;
+}
 
 function cleanSingleLine(val: unknown): string {
   return String(val ?? '')
@@ -280,10 +289,25 @@ function toValidIso(yearNum: number, monthNum: number, dayNum: number): string {
 }
 
 function extractIsoDate(val: unknown): string {
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    // Support epoch milliseconds (or seconds) within 1990-2100
+    const ms = val > 1e11 ? val : val > 6e8 ? val * 1000 : NaN;
+    if (Number.isFinite(ms)) {
+      const dt = new Date(ms);
+      if (!Number.isNaN(dt.getTime())) {
+        return toValidIso(
+          dt.getUTCFullYear(),
+          dt.getUTCMonth() + 1,
+          dt.getUTCDate()
+        );
+      }
+    }
+    return '';
+  }
   const s = cleanSingleLine(val);
   if (!s) return '';
   if (ISO_DATE_RE.test(s)) return s;
-  const isoPrefix = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/.exec(s);
+  const isoPrefix = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/.exec(s);
   if (isoPrefix) {
     return toValidIso(
       Number(isoPrefix[1]),
@@ -299,9 +323,25 @@ function extractIsoDate(val: unknown): string {
       Number(ymdSlash[3])
     );
   }
+  const compactYmd = /^(\d{4})(\d{2})(\d{2})$/.exec(s);
+  if (compactYmd) {
+    return toValidIso(
+      Number(compactYmd[1]),
+      Number(compactYmd[2]),
+      Number(compactYmd[3])
+    );
+  }
   const dmy = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?:[T\s].*)?$/.exec(s);
   if (dmy) {
     return toValidIso(Number(dmy[3]), Number(dmy[2]), Number(dmy[1]));
+  }
+  const dmyShort = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2})$/.exec(s);
+  if (dmyShort) {
+    return toValidIso(
+      2000 + Number(dmyShort[3]),
+      Number(dmyShort[2]),
+      Number(dmyShort[1])
+    );
   }
   return '';
 }
@@ -312,132 +352,288 @@ function classifyDelaisToken(
   const tok = normalizeToken(valCandidate);
   if (!tok) return null;
   if (
+    tok === 'o' ||
+    tok === 'ouvrable' ||
+    tok === 't' ||
+    tok === 'travail' ||
+    tok === 'w' ||
+    tok === 'work' ||
+    tok === 'normal' ||
+    tok === 'actif' ||
+    tok === 'active' ||
+    tok === 'none' ||
+    tok === 'aucun' ||
+    tok === '-' ||
+    tok === '0'
+  ) {
+    return null;
+  }
+  if (
+    tok === 'intemperie' ||
+    tok === 'intemperies' ||
+    tok === 'i' ||
+    tok === 'ci' ||
+    tok === 'ji' ||
+    tok === 'j.i' ||
+    tok === 'j.i.' ||
+    tok === 'int' ||
+    tok === 'int.' ||
+    tok === 'intemp' ||
+    tok === 'intemp.' ||
+    tok === 'imp' ||
+    tok.includes('impraticable') ||
+    tok.includes('intemp') ||
+    tok.includes('meteo') ||
+    tok.includes('pluie') ||
+    tok.includes('gel') ||
+    tok.includes('neige') ||
+    tok.includes('orage') ||
+    tok.includes('inond') ||
+    tok === 'vent' ||
+    tok.includes('weather')
+  ) {
+    return 'intemperie';
+  }
+  if (
+    tok === 'ferie' ||
+    tok === 'feries' ||
+    tok === 'jf' ||
+    tok === 'j.f' ||
+    tok === 'j.f.' ||
+    tok === 'f' ||
+    tok === 'fer' ||
+    tok === 'fer.' ||
+    tok.includes('ferie') ||
+    tok.includes('holiday')
+  ) {
+    return 'ferie';
+  }
+  if (
+    tok === 'conge' ||
+    tok === 'conges' ||
+    tok === 'jc' ||
+    tok === 'j.c' ||
+    tok === 'j.c.' ||
+    tok === 'c' ||
+    tok === 'ce' ||
+    tok === 'c.e' ||
+    tok === 'c.e.' ||
+    tok === 'cp' ||
+    tok === 'cb' ||
+    tok === 'c.b' ||
+    tok === 'c.b.' ||
+    tok === 'ca' ||
+    tok === 'cc' ||
+    tok === 'va' ||
+    tok === 'cong' ||
+    tok === 'cong.' ||
+    tok === 'congeentreprise' ||
+    tok.includes('conge') ||
+    tok.includes('vacance') ||
+    tok.includes('fermeture') ||
+    tok.includes('batiment') ||
+    tok === 'rtt' ||
+    tok === 'repos'
+  ) {
+    return 'conge';
+  }
+  if (
     tok === 'state' ||
+    tok === 'states' ||
     tok === 'stat' ||
+    tok === 'st' ||
     tok === 's' ||
     tok === 'cs' ||
     tok === 'arret' ||
+    tok === 'arrets' ||
     tok === 'standby' ||
     tok === 'suspendu' ||
     tok === 'suspension' ||
     tok.includes('state') ||
     tok.includes('arret') ||
-    tok.includes('suspend')
+    tok.includes('suspend') ||
+    tok.includes('standby') ||
+    tok.includes('chomage')
   ) {
     return 'state';
-  }
-  if (
-    tok === 'intemperie' ||
-    tok === 'i' ||
-    tok === 'ci' ||
-    tok.includes('intemper') ||
-    tok.includes('meteo') ||
-    tok.includes('pluie') ||
-    tok.includes('gel')
-  ) {
-    return 'intemperie';
-  }
-  if (
-    tok === 'conge' ||
-    tok === 'jc' ||
-    tok === 'c' ||
-    tok === 'ce' ||
-    tok === 'cp' ||
-    tok === 'va' ||
-    tok === 'congeentreprise' ||
-    tok.includes('conge') ||
-    tok.includes('vacance')
-  ) {
-    return 'conge';
-  }
-  if (
-    tok === 'ferie' ||
-    tok === 'jf' ||
-    tok === 'f' ||
-    tok.includes('ferie')
-  ) {
-    return 'ferie';
   }
   return null;
 }
 
+function inferKindFromObjectFlags(
+  obj: Record<string, unknown>
+): DelaisMarkedDayType | 'state' | null {
+  if (obj.intemperie === true || obj.isIntemperie === true) return 'intemperie';
+  if (obj.ferie === true || obj.isFerie === true) return 'ferie';
+  if (obj.conge === true || obj.isConge === true) return 'conge';
+  if (
+    obj.state === true ||
+    obj.stat === true ||
+    obj.arret === true ||
+    obj.standby === true ||
+    obj.isState === true
+  ) {
+    return 'state';
+  }
+  const candidate =
+    obj.type ??
+    obj.statut ??
+    obj.status ??
+    obj.kind ??
+    obj.code ??
+    obj.etat ??
+    obj.state ??
+    obj.val ??
+    obj.value ??
+    obj.nature ??
+    obj.classe ??
+    obj.categorie ??
+    obj.category ??
+    obj.tag ??
+    obj.marque ??
+    obj.symbole ??
+    obj.motif ??
+    obj.raison ??
+    obj.label ??
+    obj.libelle ??
+    obj.titre ??
+    obj.nom ??
+    obj.description;
+  return classifyDelaisToken(candidate);
+}
+
+function inferDefaultKindFromKey(
+  rawKey: string
+): DelaisMarkedDayType | 'state' | undefined {
+  const k = normalizeToken(rawKey);
+  if (!k) return undefined;
+  if (
+    k.includes('intemp') ||
+    k.includes('meteo') ||
+    k.includes('pluie') ||
+    k.includes('gel') ||
+    k.includes('neige')
+  ) {
+    return 'intemperie';
+  }
+  if (k.includes('ferie') || k === 'jf' || k === 'joursf') {
+    return 'ferie';
+  }
+  if (
+    k.includes('conge') ||
+    k.includes('vacance') ||
+    k.includes('batiment') ||
+    k === 'jc'
+  ) {
+    return 'conge';
+  }
+  if (
+    k.includes('state') ||
+    k.includes('arret') ||
+    k.includes('standby') ||
+    k.includes('suspend')
+  ) {
+    return 'state';
+  }
+  return undefined;
+}
+
+function expandIsoDateRange(startIso: string, endIso: string): string[] {
+  if (!ISO_DATE_RE.test(startIso)) return [];
+  const resolvedEnd = ISO_DATE_RE.test(endIso) && endIso >= startIso ? endIso : startIso;
+  const out: string[] = [];
+  let cursor = startIso;
+  let guard = 0;
+  while (cursor <= resolvedEnd && guard < 730) {
+    guard += 1;
+    out.push(cursor);
+    cursor = addDaysISO(cursor, 1);
+  }
+  return out;
+}
+
+function collectDelaisObjects(data: Record<string, unknown>): Record<string, unknown>[] {
+  const candidates: unknown[] = [
+    data.delais,
+    data.delai,
+    data.calendrierDelais,
+    data.calendrier,
+    data.planning,
+    data.suiviDelais,
+    data.suivi,
+    (data.projet as Record<string, unknown> | undefined)?.delais,
+    (data.chantier as Record<string, unknown> | undefined)?.delais,
+    (data.data as Record<string, unknown> | undefined)?.delais,
+    (data.export as Record<string, unknown> | undefined)?.delais,
+    data,
+  ];
+  const seen = new Set<object>();
+  const out: Record<string, unknown>[] = [];
+  for (const item of candidates) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    if (seen.has(item)) continue;
+    seen.add(item);
+    out.push(item as Record<string, unknown>);
+  }
+  return out;
+}
+
+const KNOWN_DELAIS_SCALAR_KEYS = new Set([
+  'os',
+  'ordreCommencer',
+  'dateOs',
+  'dateOrdreCommencer',
+  'date_os',
+  'ordre_commencer',
+  'debutChantier',
+  'dateDebut',
+  'debut',
+  'finCalendrier',
+  'finPrevue',
+  'dateFinPrevue',
+  'delaiContractuel',
+  'delaiInitial',
+  'delai',
+  'unite',
+  'mode',
+  'nbJours',
+  'joursOuvrables',
+  'joursCalendrier',
+]);
+
 function parseProjectControlerDelais(
-  delais: ProjectControlerSave['delais']
+  rawData: Record<string, unknown>
 ): ProjectControlerDelaisSync {
-  const os = extractIsoDate(
-    delais?.os ?? delais?.ordreCommencer ?? delais?.dateOs
+  const sources = collectDelaisObjects(rawData);
+  const infos = (
+    rawData.infosAdministratives &&
+    typeof rawData.infosAdministratives === 'object' &&
+    !Array.isArray(rawData.infosAdministratives)
+      ? (rawData.infosAdministratives as Record<string, unknown>)
+      : {}
   );
+
+  let os = '';
+  for (const src of [...sources, infos]) {
+    const candidate = extractIsoDate(
+      src.os ??
+        src.ordreCommencer ??
+        src.dateOs ??
+        src.dateOrdreCommencer ??
+        src.date_os ??
+        src.ordre_commencer ??
+        src.debutChantier ??
+        src.dateDebut ??
+        src.debut
+    );
+    if (candidate) {
+      os = candidate;
+      break;
+    }
+  }
   const today = todayISO();
 
   const arrets: ProjectControlerArretPeriod[] = [];
-  const rawArretSources = [
-    ...(Array.isArray(delais?.arrets) ? delais.arrets : []),
-    ...(Array.isArray(delais?.periodesArret) ? delais.periodesArret : []),
-    ...(Array.isArray(delais?.arretsChantier) ? delais.arretsChantier : []),
-    ...(Array.isArray(delais?.states) ? delais.states : []),
-  ];
-
-  for (const rawItem of rawArretSources) {
-    if (typeof rawItem === 'string') {
-      const parts = rawItem.split(/\s*(?:\||->|→|=>|\.\.)\s*/);
-      const startDate = extractIsoDate(parts[0]);
-      if (!startDate) continue;
-      const endDate = extractIsoDate(parts[1]) || startDate;
-      arrets.push({
-        startDate,
-        endDate: endDate < startDate ? startDate : endDate,
-      });
-      continue;
-    }
-    if (!rawItem || typeof rawItem !== 'object') continue;
-    const row = rawItem as ProjectControlerArretRow;
-    const rawStart = extractIsoDate(
-      row.du ??
-        row.debut ??
-        row.dateDebut ??
-        row.date_debut ??
-        row.startDate ??
-        row.start ??
-        row.dateArret ??
-        row.date_arret ??
-        row.from ??
-        row.date
-    );
-    if (!rawStart) continue;
-    const rawExplicitEnd = extractIsoDate(
-      row.au ??
-        row.fin ??
-        row.dateFin ??
-        row.date_fin ??
-        row.endDate ??
-        row.end ??
-        row.to
-    );
-    const rawReprise = extractIsoDate(
-      row.dateReprise ?? row.date_reprise ?? row.reprise ?? row.resumeDate
-    );
-
-    let resolvedEnd: string;
-    if (rawExplicitEnd) {
-      resolvedEnd = rawExplicitEnd;
-    } else if (rawReprise) {
-      resolvedEnd = rawReprise > rawStart ? addDaysISO(rawReprise, -1) : rawStart;
-    } else {
-      resolvedEnd = rawStart <= today ? today : rawStart;
-    }
-
-    const endDate = resolvedEnd < rawStart ? rawStart : resolvedEnd;
-    const note = cleanSingleLine(
-      row.motif ?? row.raison ?? row.note ?? row.label ?? row.libelle
-    );
-    arrets.push({
-      startDate: rawStart,
-      endDate,
-      ...(rawReprise ? { resumeDate: rawReprise } : {}),
-      ...(note ? { note: note.slice(0, 180) } : {}),
-    });
-  }
-
   const joursMarques: Record<string, DelaisMarkedDayType> = {};
   const stateDatesSet = new Set<string>();
 
@@ -448,25 +644,22 @@ function parseProjectControlerDelais(
   ) => {
     const iso = extractIsoDate(dateRaw);
     if (!iso) return;
-    let candidate = typeRaw;
-    if (typeRaw && typeof typeRaw === 'object' && !Array.isArray(typeRaw)) {
-      const obj = typeRaw as Record<string, unknown>;
-      candidate =
-        obj.type ??
-        obj.statut ??
-        obj.status ??
-        obj.kind ??
-        obj.code ??
-        obj.categorie ??
-        obj.category ??
-        obj.motif ??
-        obj.label ??
-        obj.libelle;
+    let kind: DelaisMarkedDayType | 'state' | null = null;
+    if (typeRaw === true || typeRaw === 1) {
+      kind = defaultKind || null;
+    } else if (typeRaw && typeof typeRaw === 'object' && !Array.isArray(typeRaw)) {
+      kind = inferKindFromObjectFlags(typeRaw as Record<string, unknown>);
+      if (!kind && defaultKind) {
+        const hasExplicitNonEmpty = Object.values(
+          typeRaw as Record<string, unknown>
+        ).some((v) => typeof v === 'string' && classifyDelaisToken(v) !== null);
+        if (!hasExplicitNonEmpty) kind = defaultKind;
+      }
+    } else {
+      kind =
+        classifyDelaisToken(typeRaw) ||
+        (typeRaw == null || typeRaw === '' ? defaultKind || null : null);
     }
-    const kind =
-      candidate === true
-        ? defaultKind || null
-        : classifyDelaisToken(candidate) || (candidate == null ? defaultKind || null : null);
     if (!kind) return;
     if (kind === 'state') {
       stateDatesSet.add(iso);
@@ -475,47 +668,357 @@ function parseProjectControlerDelais(
     }
   };
 
+  const registerRangeOrSingle = (
+    item: Record<string, unknown>,
+    defaultKind?: DelaisMarkedDayType | 'state'
+  ) => {
+    const rawStart = extractIsoDate(
+      item.du ??
+        item.debut ??
+        item.dateDebut ??
+        item.date_debut ??
+        item.startDate ??
+        item.start ??
+        item.from ??
+        item.date ??
+        item.jour ??
+        item.day ??
+        item.iso ??
+        item.isoDate ??
+        item.dt
+    );
+    if (!rawStart) return;
+    const rawEnd = extractIsoDate(
+      item.au ??
+        item.fin ??
+        item.dateFin ??
+        item.date_fin ??
+        item.endDate ??
+        item.end ??
+        item.to ??
+        item.jusquau ??
+        item.jusqu_au ??
+        item.toDate ??
+        item.end_date
+    );
+    const kind = inferKindFromObjectFlags(item) || defaultKind || null;
+    if (!kind) return;
+    const dates = expandIsoDateRange(rawStart, rawEnd || rawStart);
+    for (const d of dates) {
+      if (kind === 'state') {
+        stateDatesSet.add(d);
+      } else {
+        joursMarques[d] = kind;
+      }
+    }
+  };
+
   const ingestCollection = (
     source: unknown,
-    defaultKind?: DelaisMarkedDayType | 'state'
+    defaultKind?: DelaisMarkedDayType | 'state',
+    datePrefix = ''
   ) => {
     if (!source) return;
     if (Array.isArray(source)) {
       for (const item of source) {
         if (typeof item === 'string') {
-          registerMark(item, defaultKind ?? true, defaultKind);
-        } else if (item && typeof item === 'object') {
+          const rangeParts = item.split(/\s*(?:\||->|→|=>|\.\.|\sau\s|\s-\s)\s*/i);
+          const sDate = extractIsoDate(
+            datePrefix && /^\d{1,2}$/.test(rangeParts[0].trim())
+              ? `${datePrefix}-${rangeParts[0].trim().padStart(2, '0')}`
+              : rangeParts[0]
+          );
+          if (sDate) {
+            const eDate =
+              rangeParts.length > 1 ? extractIsoDate(rangeParts[1]) || sDate : sDate;
+            for (const d of expandIsoDateRange(sDate, eDate)) {
+              registerMark(d, defaultKind ?? true, defaultKind);
+            }
+          }
+        } else if (typeof item === 'number' && Number.isInteger(item)) {
+          if (datePrefix && item >= 1 && item <= 31) {
+            const iso = extractIsoDate(
+              `${datePrefix}-${String(item).padStart(2, '0')}`
+            );
+            if (iso) registerMark(iso, defaultKind ?? true, defaultKind);
+          }
+        } else if (item && typeof item === 'object' && !Array.isArray(item)) {
           const obj = item as Record<string, unknown>;
-          const itemDate = obj.date ?? obj.jour ?? obj.day ?? obj.du ?? obj.debut;
-          registerMark(itemDate, obj, defaultKind);
+          const nestedDates = Array.isArray(obj.dates)
+            ? obj.dates
+            : Array.isArray(obj.jours)
+              ? obj.jours
+              : null;
+          if (nestedDates) {
+            const groupKind = inferKindFromObjectFlags(obj) ?? defaultKind;
+            ingestCollection(nestedDates, groupKind, datePrefix);
+            continue;
+          }
+          const hasEnd = Boolean(
+            obj.au ??
+              obj.fin ??
+              obj.dateFin ??
+              obj.date_fin ??
+              obj.endDate ??
+              obj.end ??
+              obj.to ??
+              obj.jusquau ??
+              obj.jusqu_au
+          );
+          if (hasEnd) {
+            registerRangeOrSingle(obj, defaultKind);
+          } else {
+            const itemDate =
+              obj.date ??
+              obj.jour ??
+              obj.day ??
+              obj.du ??
+              obj.debut ??
+              obj.iso ??
+              obj.isoDate ??
+              obj.dt ??
+              obj.d ??
+              obj.key;
+            const resolvedDate =
+              datePrefix &&
+              (typeof itemDate === 'number' ||
+                (typeof itemDate === 'string' && /^\d{1,2}$/.test(itemDate.trim())))
+                ? `${datePrefix}-${String(itemDate).trim().padStart(2, '0')}`
+                : itemDate;
+            registerMark(resolvedDate, obj, defaultKind);
+          }
         }
       }
       return;
     }
+
     if (typeof source === 'object') {
       for (const [key, val] of Object.entries(source as Record<string, unknown>)) {
-        const valDate =
-          val && typeof val === 'object' && !Array.isArray(val)
-            ? ((val as Record<string, unknown>).date ??
-              (val as Record<string, unknown>).jour ??
-              key)
-            : key;
         if (val === false || val === null || val === '') continue;
-        registerMark(valDate, val, defaultKind);
+
+        // Nested year map: { "2026": { "07": { "13": "C" } } }
+        if (/^(?:19|20)\d{2}$/.test(key) && val && typeof val === 'object') {
+          ingestCollection(val, defaultKind, key);
+          continue;
+        }
+        // Nested year-month map: { "2026-07": { "13": "C" } } or { "2026-07": [13, 14] }
+        if (/^(?:19|20)\d{2}[-/]\d{1,2}$/.test(key) && val && typeof val === 'object') {
+          const [yr, mo] = key.split(/[-/]/);
+          ingestCollection(val, defaultKind, `${yr}-${mo.padStart(2, '0')}`);
+          continue;
+        }
+        // Nested month inside year: { "07": { "13": "C" } } when datePrefix="2026"
+        if (
+          datePrefix &&
+          /^(?:19|20)\d{2}$/.test(datePrefix) &&
+          /^\d{1,2}$/.test(key) &&
+          Number(key) >= 1 &&
+          Number(key) <= 12 &&
+          val &&
+          typeof val === 'object'
+        ) {
+          ingestCollection(
+            val,
+            defaultKind,
+            `${datePrefix}-${key.padStart(2, '0')}`
+          );
+          continue;
+        }
+
+        // Day number inside YYYY-MM prefix: { "13": "C" }
+        if (
+          datePrefix &&
+          /^(?:19|20)\d{2}-\d{2}$/.test(datePrefix) &&
+          /^\d{1,2}$/.test(key)
+        ) {
+          const dayNum = Number(key);
+          if (dayNum >= 1 && dayNum <= 31) {
+            const iso = `${datePrefix}-${String(dayNum).padStart(2, '0')}`;
+            registerMark(iso, val, defaultKind);
+            continue;
+          }
+        }
+
+        const keyIso = extractIsoDate(key);
+        if (keyIso) {
+          registerMark(keyIso, val, defaultKind);
+          continue;
+        }
+
+        if (val && typeof val === 'object' && !Array.isArray(val)) {
+          const obj = val as Record<string, unknown>;
+          const valDate = obj.date ?? obj.jour ?? obj.day ?? obj.du ?? obj.debut;
+          if (valDate !== undefined) {
+            registerRangeOrSingle(obj, defaultKind);
+          } else {
+            const subKind = inferDefaultKindFromKey(key) ?? defaultKind;
+            ingestCollection(val, subKind, datePrefix);
+          }
+        }
       }
     }
   };
 
-  ingestCollection(delais?.joursMarques);
-  ingestCollection(delais?.conges, 'conge');
-  ingestCollection(delais?.congesEntreprise, 'conge');
-  ingestCollection(delais?.joursConges, 'conge');
-  ingestCollection(delais?.intemperies, 'intemperie');
-  ingestCollection(delais?.joursIntemperies, 'intemperie');
-  ingestCollection(delais?.feries, 'ferie');
-  ingestCollection(delais?.joursFeries, 'ferie');
-  ingestCollection(delais?.joursStates, 'state');
-  ingestCollection(delais?.datesStates, 'state');
+  for (const src of sources) {
+    const rawArretSources = [
+      ...(Array.isArray(src.arrets) ? src.arrets : []),
+      ...(Array.isArray(src.periodesArret) ? src.periodesArret : []),
+      ...(Array.isArray(src.arretsChantier) ? src.arretsChantier : []),
+      ...(Array.isArray(src.states) ? src.states : []),
+      ...(Array.isArray(src.suspensions) ? src.suspensions : []),
+      ...(Array.isArray(src.interruptions) ? src.interruptions : []),
+    ];
+
+    for (const rawItem of rawArretSources) {
+      if (typeof rawItem === 'string') {
+        const parts = rawItem.split(/\s*(?:\||->|→|=>|\.\.)\s*/);
+        const startDate = extractIsoDate(parts[0]);
+        if (!startDate) continue;
+        const endDate = extractIsoDate(parts[1]) || startDate;
+        const clampedEnd = endDate < startDate ? startDate : endDate;
+        if (
+          !arrets.some(
+            (a) => a.startDate === startDate && a.endDate === clampedEnd
+          )
+        ) {
+          arrets.push({ startDate, endDate: clampedEnd });
+        }
+        continue;
+      }
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const row = rawItem as Record<string, unknown>;
+      const explicitRowKind = inferKindFromObjectFlags(row);
+      if (
+        explicitRowKind === 'conge' ||
+        explicitRowKind === 'intemperie' ||
+        explicitRowKind === 'ferie'
+      ) {
+        registerRangeOrSingle(row, explicitRowKind);
+        continue;
+      }
+
+      const rawStart = extractIsoDate(
+        row.du ??
+          row.debut ??
+          row.dateDebut ??
+          row.date_debut ??
+          row.startDate ??
+          row.start ??
+          row.dateArret ??
+          row.date_arret ??
+          row.from ??
+          row.date
+      );
+      if (!rawStart) continue;
+      const rawExplicitEnd = extractIsoDate(
+        row.au ??
+          row.fin ??
+          row.dateFin ??
+          row.date_fin ??
+          row.dateFinArret ??
+          row.finArret ??
+          row.date_fin_arret ??
+          row.endDate ??
+          row.end ??
+          row.to ??
+          row.jusquau ??
+          row.jusqu_au ??
+          row.toDate ??
+          row.end_date
+      );
+      const rawReprise = extractIsoDate(
+        row.dateReprise ?? row.date_reprise ?? row.reprise ?? row.resumeDate
+      );
+
+      let resolvedEnd: string;
+      if (rawExplicitEnd) {
+        resolvedEnd = rawExplicitEnd;
+      } else if (rawReprise) {
+        resolvedEnd = rawReprise > rawStart ? addDaysISO(rawReprise, -1) : rawStart;
+      } else {
+        resolvedEnd = rawStart <= today ? today : rawStart;
+      }
+
+      const endDate = resolvedEnd < rawStart ? rawStart : resolvedEnd;
+      const note = cleanSingleLine(
+        row.motif ?? row.raison ?? row.note ?? row.label ?? row.libelle
+      );
+      if (!arrets.some((a) => a.startDate === rawStart && a.endDate === endDate)) {
+        arrets.push({
+          startDate: rawStart,
+          endDate,
+          ...(rawReprise ? { resumeDate: rawReprise } : {}),
+          ...(note ? { note: note.slice(0, 180) } : {}),
+        });
+      }
+    }
+
+    ingestCollection(src.joursMarques);
+    ingestCollection(src.marques);
+    ingestCollection(src.jours);
+    ingestCollection(src.calendrier);
+    ingestCollection(src.days);
+    ingestCollection(src.cases);
+    ingestCollection(src.joursSpeciaux);
+    ingestCollection(src.joursNonOuvrables);
+    ingestCollection(src.events);
+    ingestCollection(src.evenements);
+    ingestCollection(src.annotations);
+    ingestCollection(src.conges, 'conge');
+    ingestCollection(src.congesEntreprise, 'conge');
+    ingestCollection(src.congesBatiment, 'conge');
+    ingestCollection(src.joursConges, 'conge');
+    ingestCollection(src.intemperies, 'intemperie');
+    ingestCollection(src.joursIntemperies, 'intemperie');
+    ingestCollection(src.chomageIntemperies, 'intemperie');
+    ingestCollection(src.feries, 'ferie');
+    ingestCollection(src.joursFeries, 'ferie');
+    ingestCollection(src.joursStates, 'state');
+    ingestCollection(src.datesStates, 'state');
+
+    // Also inspect any unanticipated sub-fields inside dedicated delais/calendrier objects (not top-level root)
+    if (src !== rawData) {
+      for (const [k, v] of Object.entries(src)) {
+        if (KNOWN_DELAIS_SCALAR_KEYS.has(k)) continue;
+        if (!v || typeof v !== 'object') continue;
+        if (
+          [
+            'arrets',
+            'periodesArret',
+            'arretsChantier',
+            'states',
+            'suspensions',
+            'interruptions',
+            'joursMarques',
+            'marques',
+            'jours',
+            'calendrier',
+            'days',
+            'cases',
+            'joursSpeciaux',
+            'joursNonOuvrables',
+            'events',
+            'evenements',
+            'annotations',
+            'conges',
+            'congesEntreprise',
+            'congesBatiment',
+            'joursConges',
+            'intemperies',
+            'joursIntemperies',
+            'chomageIntemperies',
+            'feries',
+            'joursFeries',
+            'joursStates',
+            'datesStates',
+          ].includes(k)
+        ) {
+          continue;
+        }
+        ingestCollection(v, inferDefaultKindFromKey(k));
+      }
+    }
+  }
 
   const stateDates = Array.from(stateDatesSet).sort();
   if (stateDates.length > 0) {
@@ -550,11 +1053,20 @@ export function isProjectControlerJson(data: unknown): data is ProjectControlerS
     typeof obj.infosAdministratives === 'object' &&
     !Array.isArray(obj.infosAdministratives);
   const hasMarche = Array.isArray(obj.marche3P);
-  const hasDelais =
-    Boolean(obj.delais) &&
-    typeof obj.delais === 'object' &&
-    !Array.isArray(obj.delais);
-  return hasInfos || hasMarche || hasDelais;
+  const hasAvenants = Array.isArray(obj.avenants);
+  const hasDelais = Boolean(
+    (obj.delais && typeof obj.delais === 'object' && !Array.isArray(obj.delais)) ||
+      (obj.delai && typeof obj.delai === 'object' && !Array.isArray(obj.delai)) ||
+      (obj.calendrierDelais &&
+        typeof obj.calendrierDelais === 'object' &&
+        !Array.isArray(obj.calendrierDelais)) ||
+      obj.joursMarques ||
+      obj.conges ||
+      obj.intemperies ||
+      obj.feries ||
+      obj.arrets
+  );
+  return hasInfos || hasMarche || hasAvenants || hasDelais;
 }
 
 export function parseProjectControlerData(
@@ -584,7 +1096,9 @@ export function parseProjectControlerData(
   const references =
     explicitRefs || [mo, auteur].filter(Boolean).join(' · ');
 
-  const delaisSync = parseProjectControlerDelais(data.delais);
+  const delaisSync = parseProjectControlerDelais(
+    data as Record<string, unknown>
+  );
   const dateDebut = delaisSync.os;
 
   const rawMarche = Array.isArray(data.marche3P) ? data.marche3P : [];
@@ -598,15 +1112,20 @@ export function parseProjectControlerData(
   const sourceMarcheRows = leafRows.length > 0 ? leafRows : rawMarche;
 
   const rawAvenants = Array.isArray(data.avenants) ? data.avenants : [];
+  let postesBytes = 0;
   const avenantLines: string[] = [];
   const seen = new Set<string>();
 
   for (const row of rawAvenants) {
+    if (avenantLines.length >= MAX_POSTES) break;
     if (!row || typeof row !== 'object') continue;
     const line = formatAvenantPoste(row);
     if (!line || seen.has(line)) continue;
+    const lineBytes = utf8ByteLen(line) + 8;
+    if (postesBytes + lineBytes > MAX_POSTES_UTF8_BYTES) break;
     seen.add(line);
     avenantLines.push(line);
+    postesBytes += lineBytes;
   }
 
   const maxMarcheItems = Math.max(0, MAX_POSTES - avenantLines.length);
@@ -616,8 +1135,11 @@ export function parseProjectControlerData(
     if (!row || typeof row !== 'object') continue;
     const line = formatMarchePoste(row);
     if (!line || seen.has(line)) continue;
+    const lineBytes = utf8ByteLen(line) + 8;
+    if (postesBytes + lineBytes > MAX_POSTES_UTF8_BYTES) break;
     seen.add(line);
     marcheLines.push(line);
+    postesBytes += lineBytes;
   }
 
   const postes = [...marcheLines, ...avenantLines];
