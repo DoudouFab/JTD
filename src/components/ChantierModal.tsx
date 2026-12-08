@@ -48,6 +48,8 @@ interface ChantierModalProps {
   editingChantier: Chantier | null;
   prefillChantier?: Partial<Chantier> | null;
   prefillDelaisSync?: ProjectControlerDelaisSync | null;
+  saveError?: string | null;
+  onClearSaveError?: () => void;
   defaultPrepose?: string;
   defaultHoraireDebut?: string;
   defaultHoraireFin?: string;
@@ -66,6 +68,8 @@ export function ChantierModal({
   editingChantier,
   prefillChantier = null,
   prefillDelaisSync = null,
+  saveError = null,
+  onClearSaveError,
   defaultPrepose = '',
   defaultHoraireDebut = '07:30',
   defaultHoraireFin = '16:30',
@@ -214,6 +218,7 @@ export function ChantierModal({
     }
     setPendingDelaisSync(parsed.delaisSync);
     setErrorMsg(null);
+    onClearSaveError?.();
     const avenantDetail =
       parsed.avenantsCount > 0 ? ` (dont ${parsed.avenantsCount} avenant(s))` : '';
     const vals = Object.values(parsed.delaisSync.joursMarques);
@@ -827,10 +832,10 @@ export function ChantierModal({
               </div>
             ))}
 
-          {errorMsg && (
-            <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{errorMsg}</span>
+          {(errorMsg || saveError) && (
+            <div className="flex items-start gap-2.5 px-3.5 py-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800 break-words">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errorMsg || saveError}</span>
             </div>
           )}
 

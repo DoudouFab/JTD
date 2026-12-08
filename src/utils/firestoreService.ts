@@ -2529,6 +2529,14 @@ export async function saveJournalCloud(
             ? rawServer.authorId
             : `<${typeof rawServer.authorId}>`,
         hasCreatedAtTs: Boolean(validCreatedAt),
+        serverCtrlSigType:
+          rawServer.signatureControleur === null
+            ? 'null'
+            : typeof rawServer.signatureControleur,
+        serverReaderSigType:
+          rawServer.signatureLecteur === null
+            ? 'null'
+            : typeof rawServer.signatureLecteur,
         extraKeysCount: rawExtraKeys.length,
         badKeysCount: badKeys.length,
         sigNulls:
@@ -2885,27 +2893,35 @@ export async function saveJournalsBatchCloud(
     }
   }
 
-  for (const item of batchItems) {
-    try {
-      await setDoc(doc(db, 'chantiers', cId, 'journaux', item.jId), item.payload);
-    } catch (err) {
-      console.warn('saveJournalsBatchCloud single-doc fallback:', err);
-      const matched = entries.find(
-        (e) => sanitizeDocId(e.journal.id) === item.jId
-      );
-      if (!matched) {
-        handleFirestoreError(
-          err,
-          OperationType.WRITE,
-          `chantiers/${cId}/journaux/${item.jId}`
-        );
-      }
-      await saveJournalCloud(matched.journal, liveChantier, user);
-    }
+  const BATCH_CONCURRENCY = 10;
+  for (let i = 0; i < batchItems.length; i += BATCH_CONCURRENCY) {
+    const chunk = batchItems.slice(i, i + BATCH_CONCURRENCY);
+    await Promise.all(
+      chunk.map(async (item) => {
+        try {
+          await setDoc(doc(db, 'chantiers', cId, 'journaux', item.jId), item.payload);
+        } catch (err) {
+          console.warn('saveJournalsBatchCloud single-doc fallback:', err);
+          const matched = entries.find(
+            (e) => sanitizeDocId(e.journal.id) === item.jId
+          );
+          if (!matched) {
+            handleFirestoreError(
+              err,
+              OperationType.WRITE,
+              `chantiers/${cId}/journaux/${item.jId}`
+            );
+          }
+          await saveJournalCloud(matched.journal, liveChantier, user);
+        }
+      })
+    );
   }
 
-  for (const j of sequentialUpdates) {
-    await saveJournalCloud(j, liveChantier, user);
+  const FALLBACK_CONCURRENCY = 5;
+  for (let i = 0; i < sequentialUpdates.length; i += FALLBACK_CONCURRENCY) {
+    const chunk = sequentialUpdates.slice(i, i + FALLBACK_CONCURRENCY);
+    await Promise.all(chunk.map((j) => saveJournalCloud(j, liveChantier, user)));
   }
 
   if (createdIds.length > 0) {

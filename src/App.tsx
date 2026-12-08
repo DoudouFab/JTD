@@ -162,13 +162,23 @@ function extractFirestoreDiagTag(rawMessage: string): string {
           mode?: string;
           stage?: string;
           rawCode?: string;
+          rawMsg?: string;
           privateProbe?: string;
           parentProbe?: string;
           journalNoopProbe?: string;
           parentServerExists?: boolean | null;
+          parentServerReadErr?: string | null;
           parentServerOwnerId?: string;
+          rawServerOwnerId?: string | null;
           chantierOwnerId?: string;
+          existingOwnerId?: string;
+          existingAuthorId?: string;
           uid?: string;
+          serverStatus?: string;
+          serverSpecialType?: string;
+          serverCtrlSigType?: string;
+          serverReaderSigType?: string;
+          entriesCount?: number;
           extraKeysCount?: number;
           badKeysCount?: number;
           postesLen?: number;
@@ -198,25 +208,38 @@ function extractFirestoreDiagTag(rawMessage: string): string {
           details.push(`jNoop=${String(diagObj.journalNoopProbe)}`);
         }
         if (diagObj.parentServerExists === false) details.push('parent=false');
-        if (
-          diagObj.parentServerOwnerId === '' &&
-          diagObj.stage === 'update_recover_full_set'
-        ) {
-          details.push('parentOwner=empty');
+        if (diagObj.parentServerExists === null) {
+          details.push('parent=null');
+          if (diagObj.parentServerReadErr) {
+            details.push(`parentErr=${String(diagObj.parentServerReadErr).slice(0, 40)}`);
+          }
         }
-        if (
-          diagObj.chantierOwnerId &&
-          diagObj.uid &&
-          diagObj.chantierOwnerId !== diagObj.uid
-        ) {
-          details.push('owner≠uid');
+        if (diagObj.uid) details.push(`uid=${String(diagObj.uid).slice(0, 6)}`);
+        if (diagObj.rawServerOwnerId != null) {
+          details.push(`rawPO=${String(diagObj.rawServerOwnerId).slice(0, 12)}`);
         }
-        if (
-          diagObj.parentServerOwnerId &&
-          diagObj.chantierOwnerId &&
-          diagObj.parentServerOwnerId !== diagObj.chantierOwnerId
-        ) {
-          details.push('parentOwner≠cOwner');
+        if (diagObj.parentServerOwnerId !== undefined) {
+          details.push(`pO=${String(diagObj.parentServerOwnerId || '""').slice(0, 6)}`);
+        }
+        if (diagObj.chantierOwnerId !== undefined) {
+          details.push(`cO=${String(diagObj.chantierOwnerId || '""').slice(0, 6)}`);
+        }
+        if (diagObj.existingOwnerId !== undefined) {
+          details.push(`exO=${String(diagObj.existingOwnerId || '""').slice(0, 12)}`);
+        }
+        if (diagObj.existingAuthorId !== undefined) {
+          details.push(`exA=${String(diagObj.existingAuthorId || '""').slice(0, 12)}`);
+        }
+        if (diagObj.serverStatus) details.push(`sStatus=${String(diagObj.serverStatus)}`);
+        if (diagObj.serverSpecialType) details.push(`sSpec=${String(diagObj.serverSpecialType)}`);
+        if (diagObj.serverCtrlSigType && diagObj.serverCtrlSigType !== 'null' && diagObj.serverCtrlSigType !== 'undefined') {
+          details.push(`sCtrl=${String(diagObj.serverCtrlSigType)}`);
+        }
+        if (diagObj.serverReaderSigType && diagObj.serverReaderSigType !== 'null' && diagObj.serverReaderSigType !== 'undefined') {
+          details.push(`sRead=${String(diagObj.serverReaderSigType)}`);
+        }
+        if (typeof diagObj.entriesCount === 'number' && diagObj.entriesCount > 0) {
+          details.push(`entries=${diagObj.entriesCount}`);
         }
         if (typeof diagObj.extraKeysCount === 'number' && diagObj.extraKeysCount > 0) {
           details.push(`extraKeys=${diagObj.extraKeysCount}`);
@@ -244,6 +267,12 @@ function extractFirestoreDiagTag(rawMessage: string): string {
         if (diagObj.allStrListsOk === false) details.push('lists=false');
         if (diagObj.idOk === false || diagObj.ownerIdOk === false || diagObj.authorIdOk === false) {
           details.push('ids=false');
+        }
+        if (diagObj.rawMsg) {
+          const cleanRaw = String(diagObj.rawMsg).replace(/\s+/g, ' ').trim();
+          if (cleanRaw && !cleanRaw.toLowerCase().includes('missing or insufficient permissions')) {
+            details.push(`msg=${cleanRaw.slice(0, 80)}`);
+          }
         }
       } catch {
         // ignore invalid diag json
@@ -321,6 +350,7 @@ export default function App() {
     useState<Journal | null>(null);
 
   const [chantierModalOpen, setChantierModalOpen] = useState(false);
+  const [chantierModalSaveError, setChantierModalSaveError] = useState<string | null>(null);
   const [editingChantier, setEditingChantier] = useState<Chantier | null>(null);
   const [prefillChantier, setPrefillChantier] =
     useState<Partial<Chantier> | null>(null);
@@ -1766,6 +1796,7 @@ export default function App() {
     options?: { keepOpen?: boolean; delaisSync?: ProjectControlerDelaisSync }
   ): Promise<boolean> => {
     if (!user) return false;
+    setChantierModalSaveError(null);
     const isExistingChantier = chantiers.some((c) => c.id === chantier.id);
 
     const commitChantierToState = (nextChantier: Chantier) => {
@@ -1792,13 +1823,6 @@ export default function App() {
 
       let saved = await saveChantierCloud(chantierToSave, user);
       commitChantierToState(saved);
-      if (!isExistingChantier) {
-        if (options?.delaisSync) {
-          setPrefillDelaisSync(options.delaisSync);
-        }
-        setEditingChantier(saved);
-        setPrefillChantier(null);
-      }
 
       let delaisSyncedCount = prepared?.periodsChanged ? 1 : 0;
 
@@ -1814,13 +1838,17 @@ export default function App() {
           delaisSyncedCount += syncRes.syncedCount;
           commitChantierToState(saved);
         } catch (syncErr) {
-          notify(
-            formatActionError(
-              syncErr,
-              'Chantier enregistré, mais impossible de synchroniser les jours de délais.'
-            ),
-            'error'
+          if (!isExistingChantier) {
+            setPrefillDelaisSync(options.delaisSync);
+            setEditingChantier(saved);
+            setPrefillChantier(null);
+          }
+          const msg = formatActionError(
+            syncErr,
+            'Chantier enregistré, mais impossible de synchroniser les jours de délais.'
           );
+          setChantierModalSaveError(msg);
+          notify(msg, 'error');
           return false;
         }
       }
@@ -1834,6 +1862,7 @@ export default function App() {
         setPrefillChantier(null);
         setPrefillDelaisSync(null);
       }
+      setChantierModalSaveError(null);
       for (const k of Array.from(autoGenCheckedRef.current)) {
         if (k.startsWith(`${saved.id}|`)) {
           autoGenCheckedRef.current.delete(k);
@@ -1855,10 +1884,9 @@ export default function App() {
       );
       return true;
     } catch (err) {
-      notify(
-        formatActionError(err, "Impossible d'enregistrer le chantier."),
-        'error'
-      );
+      const msg = formatActionError(err, "Impossible d'enregistrer le chantier.");
+      setChantierModalSaveError(msg);
+      notify(msg, 'error');
       return false;
     }
   };
@@ -3308,6 +3336,7 @@ export default function App() {
           ),
         });
         setPrefillDelaisSync(pc.delaisSync);
+        setChantierModalSaveError(null);
         setChantierModalOpen(true);
         const label = pc.pseudo || pc.numero || pc.projet || 'Project-Controler';
         const arretsCount = pc.delaisSync.arrets.length;
@@ -3864,11 +3893,14 @@ export default function App() {
         editingChantier={editingChantier}
         prefillChantier={prefillChantier}
         prefillDelaisSync={prefillDelaisSync}
+        saveError={chantierModalSaveError}
+        onClearSaveError={() => setChantierModalSaveError(null)}
         defaultPrepose={effectiveProfile.defaultPrepose}
         defaultHoraireDebut={effectiveProfile.defaultHoraireDebut}
         defaultHoraireFin={effectiveProfile.defaultHoraireFin}
         onClose={() => {
           setChantierModalOpen(false);
+          setChantierModalSaveError(null);
           setEditingChantier(null);
           setPrefillChantier(null);
           setPrefillDelaisSync(null);

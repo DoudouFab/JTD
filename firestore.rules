@@ -352,20 +352,61 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     // Sharing & Membership Helpers (caller guarantees isVerifiedUser())
     // -------------------------------------------------------------------------
+    function isValidDossierAccessData(data, chantierId) {
+      return data.active == true
+        && data.chantierId == chantierId
+        && data.expiresAt > request.time;
+    }
+
     function hasValidDossierAccess(chantierId, accessCode) {
+      let p = /databases/$(database)/documents/dossier_access/$(chantierId + '_' + accessCode);
       return accessCode is string
         && accessCode.size() == 6
         && accessCode.matches('^[0-9]{6}$')
-        && exists(/databases/$(database)/documents/dossier_access/$(chantierId + '_' + accessCode))
-        && get(/databases/$(database)/documents/dossier_access/$(chantierId + '_' + accessCode)).data.active == true
-        && get(/databases/$(database)/documents/dossier_access/$(chantierId + '_' + accessCode)).data.chantierId == chantierId
-        && get(/databases/$(database)/documents/dossier_access/$(chantierId + '_' + accessCode)).data.expiresAt > request.time;
+        && exists(p)
+        && isValidDossierAccessData(get(p).data, chantierId);
+    }
+
+    function isValidChantierShareData(data) {
+      return data.revoked == false && data.expiresAt > request.time;
     }
 
     function hasActiveShare(chantierId) {
-      return exists(/databases/$(database)/documents/chantierShares/$(chantierId + '_' + request.auth.uid))
-        && get(/databases/$(database)/documents/chantierShares/$(chantierId + '_' + request.auth.uid)).data.revoked == false
-        && get(/databases/$(database)/documents/chantierShares/$(chantierId + '_' + request.auth.uid)).data.expiresAt > request.time;
+      let p = /databases/$(database)/documents/chantierShares/$(chantierId + '_' + request.auth.uid);
+      return exists(p) && isValidChantierShareData(get(p).data);
+    }
+
+    function isMatchingShareInviteData(invData, incomingData, requireOwnerMatch) {
+      return invData.active == true
+        && invData.expiresAt > request.time
+        && invData.chantierId == incomingData.chantierId
+        && (!requireOwnerMatch || invData.ownerId == incomingData.chantierOwnerId)
+        && (invData.usedByUid == '' || invData.usedByUid == request.auth.uid)
+        && incomingData.expiresAt == invData.expiresAt;
+    }
+
+    function isMatchingShareInviteClaim(incomingData, requireOwnerMatch) {
+      let p = /databases/$(database)/documents/shareInvites/$(incomingData.inviteCode);
+      return isActiveMember()
+        && exists(p)
+        && isMatchingShareInviteData(get(p).data, incomingData, requireOwnerMatch);
+    }
+
+    function isMatchingDossierData(accData, incomingData) {
+      return accData.active == true
+        && accData.chantierId == incomingData.chantierId
+        && accData.ownerId == incomingData.chantierOwnerId
+        && accData.expiresAt > request.time
+        && incomingData.expiresAt == accData.expiresAt;
+    }
+
+    function isMatchingDossierClaim(incomingData) {
+      let p = /databases/$(database)/documents/dossier_access/$(incomingData.chantierId + '_' + incomingData.inviteCode);
+      return incomingData.inviteCode is string
+        && incomingData.inviteCode.size() == 6
+        && incomingData.inviteCode.matches('^[0-9]{6}$')
+        && exists(p)
+        && isMatchingDossierData(get(p).data, incomingData);
     }
 
     // -------------------------------------------------------------------------
@@ -628,18 +669,8 @@ service cloud.firestore {
         && isServerTimestamp(incoming().createdAt)
         && isServerTimestamp(incoming().updatedAt)
         && (
-          (isActiveMember()
-            && exists(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode))
-            && get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.active == true
-            && get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.expiresAt > request.time
-            && get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.chantierId == incoming().chantierId
-            && get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.ownerId == incoming().chantierOwnerId
-            && (get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.usedByUid == ''
-                || get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.usedByUid == request.auth.uid)
-            && incoming().expiresAt == get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.expiresAt)
-          || (hasValidDossierAccess(incoming().chantierId, incoming().inviteCode)
-              && get(/databases/$(database)/documents/dossier_access/$(incoming().chantierId + '_' + incoming().inviteCode)).data.ownerId == incoming().chantierOwnerId
-              && incoming().expiresAt == get(/databases/$(database)/documents/dossier_access/$(incoming().chantierId + '_' + incoming().inviteCode)).data.expiresAt)
+          isMatchingShareInviteClaim(incoming(), true)
+          || isMatchingDossierClaim(incoming())
         );
 
       allow update: if isVerifiedUser()
@@ -658,17 +689,8 @@ service cloud.firestore {
           || (existing().readerUid == request.auth.uid
               && incoming().revoked == false
               && (
-                (isActiveMember()
-                  && exists(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode))
-                  && get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.active == true
-                  && get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.expiresAt > request.time
-                  && get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.chantierId == incoming().chantierId
-                  && (get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.usedByUid == ''
-                      || get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.usedByUid == request.auth.uid)
-                  && incoming().expiresAt == get(/databases/$(database)/documents/shareInvites/$(incoming().inviteCode)).data.expiresAt)
-                || (hasValidDossierAccess(incoming().chantierId, incoming().inviteCode)
-                    && get(/databases/$(database)/documents/dossier_access/$(incoming().chantierId + '_' + incoming().inviteCode)).data.ownerId == incoming().chantierOwnerId
-                    && incoming().expiresAt == get(/databases/$(database)/documents/dossier_access/$(incoming().chantierId + '_' + incoming().inviteCode)).data.expiresAt)
+                isMatchingShareInviteClaim(incoming(), false)
+                || isMatchingDossierClaim(incoming())
               )
               && incoming().diff(existing()).affectedKeys().hasOnly(['inviteCode', 'expiresAt', 'revoked', 'label', 'readerName', 'updatedAt']))
         );
@@ -688,11 +710,13 @@ service cloud.firestore {
         && sig.verificationId.size() >= 4;
     }
 
+    function isParentOwnerIdentity(parentData) {
+      return ('ownerId' in parentData && parentData.ownerId == request.auth.uid)
+        || isAdminEmail();
+    }
+
     function isParentChantierOwner(parentData) {
-      return isActiveMember() && (
-        ('ownerId' in parentData && parentData.ownerId == request.auth.uid)
-        || isAdminEmail()
-      );
+      return isParentOwnerIdentity(parentData) && isActiveMember();
     }
 
     function isParentDelegate(parentData) {
@@ -754,14 +778,16 @@ service cloud.firestore {
       );
     }
 
-    function canReadJournalWithParent(chantierId, parentData) {
+    function canReadJournalWithParent(chantierId) {
+      let parentData = get(/databases/$(database)/documents/chantiers/$(chantierId)).data;
       return isParentChantierOwner(parentData)
         || isParentDelegate(parentData)
         || isParentReader(parentData)
         || hasActiveShare(chantierId);
     }
 
-    function canCreateJournalWithParent(parentData) {
+    function canCreateJournalWithParent(chantierId) {
+      let parentData = get(/databases/$(database)/documents/chantiers/$(chantierId)).data;
       return (isParentChantierOwner(parentData) || isParentDelegate(parentData))
         && (
           ('ownerId' in parentData && isValidId(parentData.ownerId) && incoming().chantierOwnerId == parentData.ownerId)
@@ -769,21 +795,12 @@ service cloud.firestore {
         );
     }
 
-    function isOwnerSigningControleur(parentData) {
-      return isParentChantierOwner(parentData)
-        && (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
+    function isOwnerSigningControleurBody() {
+      return (!('signatureControleur' in existing()) || !isSignedRecordPresent(existing().signatureControleur))
         && ('signatureControleur' in incoming()) && incoming().signatureControleur != null
         && incoming().signatureControleur.signerUid == request.auth.uid
         && ('status' in incoming()) && incoming().status == 'completed'
         && isPreservingReaderSigOnControleurSign();
-    }
-
-    function isDelegateUpdatingUnsigned(parentData) {
-      return isParentDelegate(parentData)
-        && (!('status' in existing()) || existing().status != 'completed' || isCancellingSpecialJournal())
-        && hasNoExistingSignatures()
-        && hasNoIncomingSignatures()
-        && isFullJournalEditKeysOnly();
     }
 
     function isDelegateSigningControleur(parentData) {
@@ -799,53 +816,76 @@ service cloud.firestore {
         ]);
     }
 
-    function canOwnerUpdateJournal(parentData) {
-      return isParentChantierOwner(parentData) && (
-        (hasNoExistingSignatures() && hasNoIncomingSignatures())
-        || isOwnerSigningControleur(parentData)
-        || incoming().diff(existing()).affectedKeys().hasOnly([
-          'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails', 'updatedAt'
-        ])
-      );
+    function canReaderSignBody() {
+      return 'status' in existing() && existing().status == 'completed'
+        && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
+        && ('signatureLecteur' in incoming()) && incoming().signatureLecteur != null
+        && incoming().signatureLecteur.signerUid == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['signatureLecteur', 'updatedAt']);
     }
 
-    function canShareReaderUpdateJournal(chantierId, parentData) {
-      return (isParentReader(parentData) || hasActiveShare(chantierId)) && (
-        ('status' in existing() && existing().status == 'completed'
-          && (!('signatureLecteur' in existing()) || !isSignedRecordPresent(existing().signatureLecteur))
-          && ('signatureLecteur' in incoming()) && incoming().signatureLecteur != null
-          && incoming().signatureLecteur.signerUid == request.auth.uid
-          && incoming().diff(existing()).affectedKeys().hasOnly(['signatureLecteur', 'updatedAt']))
-        || (hasActiveShare(chantierId)
-          && ('chantierReaderIds' in incoming())
-          && (!('chantierReaderIds' in existing()) || incoming().chantierReaderIds.hasAll(existing().chantierReaderIds))
-          && (!('chantierReaderIds' in existing()) || incoming().chantierReaderIds.size() <= existing().chantierReaderIds.size() + 1)
-          && request.auth.uid in incoming().chantierReaderIds
-          && incoming().diff(existing()).affectedKeys().hasOnly(['chantierReaderIds', 'updatedAt']))
-      );
+    function canShareReaderClaimIdBody() {
+      return ('chantierReaderIds' in incoming())
+        && (!('chantierReaderIds' in existing()) || incoming().chantierReaderIds.hasAll(existing().chantierReaderIds))
+        && (!('chantierReaderIds' in existing()) || incoming().chantierReaderIds.size() <= existing().chantierReaderIds.size() + 1)
+        && request.auth.uid in incoming().chantierReaderIds
+        && incoming().diff(existing()).affectedKeys().hasOnly(['chantierReaderIds', 'updatedAt']);
     }
 
-    function canUpdateJournalWithParent(chantierId, parentData) {
-      return (
-          ('ownerId' in parentData && isValidId(parentData.ownerId) && incoming().chantierOwnerId == parentData.ownerId)
-          || ((!('ownerId' in parentData) || !isValidId(parentData.ownerId)) && isAdminEmail() && ('chantierOwnerId' in existing()) && isValidId(existing().chantierOwnerId) && incoming().chantierOwnerId == existing().chantierOwnerId)
-        )
+    function isValidJournalOwnerLink(parentData) {
+      return (('ownerId' in parentData && isValidId(parentData.ownerId))
+          && incoming().chantierOwnerId == parentData.ownerId)
+        || ((!('ownerId' in parentData) || !isValidId(parentData.ownerId))
+            && isAdminEmail()
+            && ('chantierOwnerId' in existing())
+            && isValidId(existing().chantierOwnerId)
+            && incoming().chantierOwnerId == existing().chantierOwnerId);
+    }
+
+    function canOwnerUpdateJournalWithParent(parentData) {
+      return isParentChantierOwner(parentData)
+        && isValidJournalOwnerLink(parentData)
+        && (
+          (hasNoExistingSignatures() && hasNoIncomingSignatures())
+          || isOwnerSigningControleurBody()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'chantierReaderIds', 'chantierReaderEmails', 'chantierDelegateEmails', 'updatedAt'
+          ])
+        );
+    }
+
+    function canNonOwnerUpdateJournalWithParent(chantierId, parentData) {
+      return isValidJournalOwnerLink(parentData)
         && (
           !('authorId' in existing())
           || !isValidId(existing().authorId)
           || incoming().authorId == existing().authorId
-          || isAdminEmail()
           || (isParentDelegate(parentData)
               && (!('status' in existing()) || existing().status != 'completed' || isCancellingSpecialJournal())
               && hasNoExistingSignatures()
               && ('authorId' in incoming()) && incoming().authorId == request.auth.uid)
         )
         && (
-          canOwnerUpdateJournal(parentData)
-          || isDelegateUpdatingUnsigned(parentData)
+          (isParentDelegate(parentData)
+              && (!('status' in existing()) || existing().status != 'completed' || isCancellingSpecialJournal())
+              && hasNoExistingSignatures()
+              && hasNoIncomingSignatures()
+              && isFullJournalEditKeysOnly())
           || isDelegateSigningControleur(parentData)
-          || canShareReaderUpdateJournal(chantierId, parentData)
+          || (isParentReader(parentData) && canReaderSignBody())
+          || (hasActiveShare(chantierId) && (canReaderSignBody() || canShareReaderClaimIdBody()))
         );
+    }
+
+    function canUpdateJournalWithParent(chantierId) {
+      let parentData = get(/databases/$(database)/documents/chantiers/$(chantierId)).data;
+      return canOwnerUpdateJournalWithParent(parentData)
+        || canNonOwnerUpdateJournalWithParent(chantierId, parentData);
+    }
+
+    function canDeleteJournalWithParent(chantierId) {
+      let parentData = get(/databases/$(database)/documents/chantiers/$(chantierId)).data;
+      return isParentChantierOwner(parentData);
     }
 
     // -------------------------------------------------------------------------
@@ -917,10 +957,7 @@ service cloud.firestore {
           && isValidId(chantierId)
           && isValidId(journalId)
           && exists(/databases/$(database)/documents/chantiers/$(chantierId))
-          && canReadJournalWithParent(
-            chantierId,
-            get(/databases/$(database)/documents/chantiers/$(chantierId)).data
-          );
+          && canReadJournalWithParent(chantierId);
 
         allow list: if isVerifiedUser() && (
           resource.data.chantierOwnerId == request.auth.uid
@@ -941,9 +978,7 @@ service cloud.firestore {
           && isServerTimestamp(incoming().createdAt)
           && isServerTimestamp(incoming().updatedAt)
           && exists(/databases/$(database)/documents/chantiers/$(chantierId))
-          && canCreateJournalWithParent(
-            get(/databases/$(database)/documents/chantiers/$(chantierId)).data
-          );
+          && canCreateJournalWithParent(chantierId);
 
         allow update: if isVerifiedUser()
           && isValidId(chantierId)
@@ -957,18 +992,13 @@ service cloud.firestore {
           )
           && isServerTimestamp(incoming().updatedAt)
           && exists(/databases/$(database)/documents/chantiers/$(chantierId))
-          && canUpdateJournalWithParent(
-            chantierId,
-            get(/databases/$(database)/documents/chantiers/$(chantierId)).data
-          );
+          && canUpdateJournalWithParent(chantierId);
 
         allow delete: if isVerifiedUser()
           && isValidId(chantierId)
           && isValidId(journalId)
           && exists(/databases/$(database)/documents/chantiers/$(chantierId))
-          && isParentChantierOwner(
-            get(/databases/$(database)/documents/chantiers/$(chantierId)).data
-          );
+          && canDeleteJournalWithParent(chantierId);
       }
     }
   }
